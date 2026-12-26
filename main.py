@@ -621,7 +621,9 @@ def slab(surface, rect, fill, border=PINK, lean=14):
 # --------------------------------------------------------------------- app ---
 class App:
     camera = table3d.Camera(640, 348, 40, 1420, 1410)   # looks down on the 3D table
-    board = 204, 204                    # the scoreboard in the middle
+    board = 204, 204                    # the screen in the middle
+    auto = False                        # auto-play: the coach's moves are made for you
+    flash = None                        # (seat, words, until) lit up on it for a moment
 
     def __init__(self, seed=None, headless=False):
         pygame.init()
@@ -937,6 +939,7 @@ class App:
         self.request(next(self.flow))
 
     def open_table(self):
+        self.flash, self.auto = None, False
         self.shows = []                 # cut-ins and cards waiting to be shown
         self.show_start = None
         self.subtitle = None
@@ -981,6 +984,8 @@ class App:
                 self.act_at = self.now + 1.0
                 self.sounds.play("call", seat)
                 self.speak(seat, text)
+            if text in KANA:
+                self.flash = seat, text, self.now + (2 if text not in ("Riichi", "Ron", "Tsumo") else 4)
             if text in ("Ron", "Tsumo", "Riichi"):
                 self.moods[seat] = "fierce"
         self.game.events.clear()
@@ -1037,6 +1042,12 @@ class App:
         elif net and req.type == "hand_over" and net.left() < 0:
             self.answer(None)           # the host has wandered off
             return
+        if self.auto and req.type == "hand_over" and self.scene == "game" and self.now > self.act_at + 4:
+            more = self.win_page + 1 < len(req.result.get("wins", []))
+            if more or not net or net.hosting:      # a guest waits for the host
+                self.act_at = self.now
+                self.next_page()
+            return
         if req.type not in ("turn", "call") or self.now < self.act_at:
             return
         if req.seat != 0:
@@ -1050,6 +1061,10 @@ class App:
             return
         if net and net.hosting and net.left() < 0:
             self.answer(ai.choose(self.game, req))
+            return
+        if self.auto and self.my_go():
+            if self.now > self.act_at + .35:
+                self.answer(ai.choose(self.game, req))
             return
         o = req.options
         if req.type == "turn":          # after riichi the drawn tile goes by itself
@@ -2056,7 +2071,7 @@ class App:
             layer = whole.subsurface((self.ox, self.oy, W, H))
             shade = pygame.Surface((W, H), pygame.SRCALPHA)
             bw, bh = self.board
-            for shape in [table3d.Box(1, "flat", 0, 0, bw + 10, bh + 10, 18).shadow(cam)] + [b.shadow(cam) for b in still]:
+            for shape in [table3d.Box(1, "flat", 0, 0, bw + 10, bh + 10, 0).shadow(cam)] + [b.shadow(cam) for b in still]:
                 pygame.draw.polygon(shade, "#062420", shape)
             shade.set_alpha(105)
             layer.blit(shade, (0, 0))
@@ -2068,15 +2083,14 @@ class App:
             self.layer = whole
         self.full.blit(self.layer, (0, 0))
         g = self.game
-        key = ("console", g.round_name, len(g.live), g.honba, g.sticks, g.turn, int(self.now * 4) % 2, not self.shows,
-               tuple((p.score, bool(p.riichi)) for p in g.players))
+        key = ("console", self.screen_state())
         if key not in art.cache:
-            for k in [k for k in art.cache if k[0] == "console" and k[:6] != key[:6]]:
-                del art.cache[k]
+            for old in [c for c in art.cache if c[0] == "console" and c[1][:5] != key[1][:5]]:
+                del art.cache[old]
             w, h = self.board
-            face = pygame.Surface((w, h), pygame.SRCALPHA)
-            self.screen, self.centre_at = face, (w // 2, h // 2)
-            self.draw_centre()
+            face = pygame.Surface((w * 2, h * 2), pygame.SRCALPHA)
+            self.screen, self.centre_at = face, (w, h)
+            self.draw_centre(2)
             self.screen, self.centre_at = s, (CX, CY)
             art.cache[key] = table3d.console(cam, face, w, h)
         s.blit(*art.cache[key])
@@ -2097,36 +2111,138 @@ class App:
 
     throw = 270, 270                    # how far away a thrown tile starts: ends, sides
 
-    def draw_centre(self):
-        g, s = self.game, self.screen
+    # ---- the screen in the middle of the table
+    def seat_name(self, seat, end=""):
+        """YOUR for you, IMANI'S for Imani; without an ending, YOU and IMANI."""
+        if seat == 0:
+            return "YOUR" if end else "YOU"
+        return NAMES[seat].upper() + end
+
+    def screen_news(self):
+        """(words, colour) for the line that changes at the bottom of the screen."""
+        g = self.game
+        if self.flash and self.now < self.flash[2]:
+            seat, text, _ = self.flash
+            return f"{self.seat_name(seat)}: {text.upper()}!", COLORS[seat]
+        if self.req.type == "hand_over":
+            wins = self.req.result.get("wins")
+            return (" + ".join(self.seat_name(w["seat"]) for w in wins) + (" WIN!" if len(wins) > 1 or wins[0]["seat"] == 0 else " WINS!")
+                    if wins else "DRAW"), RED
+        if self.auto and (self.my_go() or int(self.now / 3) % 2):
+            return "AUTO-PLAY", "#2c7fb0"
+        if self.my_go():
+            return ("YOUR TURN" if self.req.type == "turn" else "TAKE IT?"), "#c2453a"
+        page = int(self.now / 3) % (4 if self.board[0] > self.board[1] else 3)
+        order = g.ranking()
+        me = order.index(0)
+        if page == 1:
+            gap = abs(g.players[order[1 if me == 0 else 0]].score - g.players[0].score)
+            return (f"1ST BY {gap:,}" if me == 0 else f"YOU'RE {('', '2ND', '3RD', '4TH')[me]}: -{gap:,}"), None
+        if page == 3:                   # the phone's screen has no other room for these
+            return f"HONBA {g.honba}    BETS {g.sticks}", None
+        if page == 2:
+            return f"YOUR WIND: {R.WIND_NAMES[g.seat_wind(0) - 27].upper()}", None
+        return f"{self.seat_name(g.turn, chr(39) + 'S')} TURN", None
+
+    def screen_state(self):
+        """Everything the screen shows.  It's drawn again only when this changes."""
+        g = self.game
+        up = None if self.shows else g.turn
+        return (g.round_name, len(g.live), g.honba, g.sticks, tuple(g.dora), up, int(self.now * 3) % 2 if up is not None else 0,
+                g.dealer, self.screen_news(), tuple((p.score, bool(p.riichi)) for p in g.players))
+
+    def draw_centre(self, k=1):
+        """The table's screen, drawn k times its size so that it stays sharp when tilted."""
+        g, s, art = self.game, self.screen, self.art
+        round_name, left, honba, sticks, dora, up, lit, dealer, (news, banner), people = self.screen_state()
+        w, h = self.board
+        wide = w > h * 1.5
         cx, cy = self.centre_at
-        box = pygame.Rect(0, 0, 204, 204)
-        box.center = cx, cy
-        pygame.draw.rect(s, INK, box.inflate(8, 8), border_radius=14)
-        pygame.draw.rect(s, "#1d4a40", box, border_radius=10)
-        pygame.draw.polygon(s, "#286152", [box.topleft, (box.right - 30, box.top), (box.left, box.bottom - 30)])
-        self.put(g.round_name, (cx, cy - 28), 25, "center", big=True, color=GOLD)
-        self.put(f"{len(g.live)} tiles left", (cx, cy + 2), 17, "center")
-        extra = f"Honba {g.honba}   Bets {g.sticks}"
-        self.put(extra, (cx, cy + 27), 14, "center", color="#cfe6bf")
-        for seat, p in enumerate(g.players):
-            up = g.turn == seat and not self.shows
-            wind = R.WIND_NAMES[g.seat_wind(seat) - 27][0]
-            t = self.art.text(f"{wind} {p.score}", 19, color=GOLD if up else CREAM)
-            t = pygame.transform.rotate(t, 90 * seat)
-            x, y = rotate(0, 74, seat)
-            s.blit(t, t.get_rect(center=(cx + x, cy + y)))
-            if up and int(self.now * 4) % 2:
-                x, y = rotate(0, 101, seat)
-                bw, bh = (150, 6) if seat % 2 == 0 else (6, 150)
-                pygame.draw.rect(s, PINK, (cx + x - bw // 2, cy + y - bh // 2, bw, bh), border_radius=3)
-            if p.riichi:                # the 1000-point stick
-                x, y = rotate(0, 91, seat)
-                bw, bh = (96, 8) if seat % 2 == 0 else (8, 96)
-                r = pygame.Rect(0, 0, bw, bh)
-                r.center = cx + x, cy + y
-                pygame.draw.rect(s, CREAM, r, border_radius=4)
-                pygame.draw.circle(s, RED, r.center, 3)
+        x0, y0 = cx - w * k // 2, cy - h * k // 2
+        box = lambda x, y, bw, bh: pygame.Rect(round(x0 + x * k), round(y0 + y * k), round(bw * k), round(bh * k))
+        fill = lambda color, *r, round_=0: pygame.draw.rect(s, color, box(*r), border_radius=int(round_ * k))
+        alarm = any(riichi for _, riichi in people)
+        low = left <= 10
+        glass, line, glow = ("#1c0c14", "#2b121d", "#ff5a6e") if alarm else ("#04181d", "#08252c", CYAN)
+        fill("#05080a", 0, 0, w, h, round_=9)
+        fill(glass, 4, 4, w - 8, h - 8, round_=7)
+        for y in range(6, h - 6, 4):            # the lines you see on any screen
+            fill(line, 6, y, w - 12, 2)
+
+        def words(text, x, y, size, color=CREAM, big=False, room=None):
+            im = art.text(text, round(size * k), color=color, big=big)
+            while room and im.get_width() > room * k and size > 9:
+                size -= 1
+                im = art.text(text, round(size * k), color=color, big=big)
+            s.blit(im, im.get_rect(center=(round(x0 + x * k), round(y0 + y * k))))
+
+        # each player's wind, points and riichi light along their own side
+        deep = 28 if wide else 27
+        for seat, (score, riichi) in enumerate(people):
+            side = seat % 2
+            long = (h if side else w) - 2 * deep - 6
+            strip = pygame.Surface((round(long * k), round((deep - 5) * k)), pygame.SRCALPHA)
+            on = up == seat
+            paper = GOLD if on and lit else "#c9962c" if on else "#b3283a" if riichi else "#0f3a42"
+            ink = INK if on else CREAM
+            pygame.draw.rect(strip, paper, strip.get_rect(), border_radius=int(5 * k))
+            size = (17 if side else 21) if wide else 19
+            chip = pygame.Rect(round(3 * k), round(3 * k), round((deep - 11) * k), round((deep - 11) * k))
+            pygame.draw.rect(strip, "#d8323c" if seat == dealer else "#05181c", chip, border_radius=int(4 * k))
+            im = art.text(R.WIND_NAMES[g.seat_wind(seat) - 27][0], round(15 * k), color=CREAM, big=True)
+            strip.blit(im, im.get_rect(center=chip.center))
+            im = art.text(str(score) if side and wide else f"{score:,}", round(size * k), color=ink)
+            mid = (chip.right + strip.get_width()) // 2 - (0 if not riichi or side and wide else round(10 * k))
+            strip.blit(im, im.get_rect(center=(mid, strip.get_height() // 2)))
+            if riichi:                          # their 1,000-point stick
+                r = pygame.Rect(strip.get_width() - round(25 * k), strip.get_height() // 2 - round(4 * k), round(20 * k), round(8 * k))
+                if not (side and wide):
+                    pygame.draw.rect(strip, "#fffaf0", r, border_radius=int(3 * k))
+                    pygame.draw.circle(strip, RED, r.center, max(2, round(2.4 * k)))
+            if seat:
+                strip = pygame.transform.rotate(strip, 90 * seat)
+            dx, dy = rotate(0, ((w if side else h) / 2 - deep / 2 - 2) * k, seat)
+            s.blit(strip, strip.get_rect(center=(round(cx + dx), round(cy + dy))))
+
+        def tiles_left(x, y, room):
+            color = "#ff5a6e" if low else glow
+            fill("#0b2e35" if not alarm else "#3a1622", x, y, room, 7, round_=3)
+            if left:
+                fill(color, x, y, max(4, room * min(left, 70) / 70), 7, round_=3)
+
+        def bonus(x, y, tw):
+            """The bonus tiles themselves, middle at x."""
+            kinds = list(dict.fromkeys(dora))
+            step = tw + 2
+            start = x - (len(kinds) * step - 2) / 2
+            for i, kd in enumerate(kinds):
+                s.blit(art.tile(kd * 4 + 1, round(tw * k), 0, True), (round(x0 + (start + i * step) * k), round(y0 + y * k)))
+
+        mx, my = w / 2, h / 2
+        if wide:
+            a = mx - 72
+            words(round_name, a, my - 30, 25, GOLD, True, 130)
+            words(f"{left} TILES LEFT", a, my - 7, 16, "#ff8a98" if low else CREAM, room=130)
+            tiles_left(a - 64, my + 7, 128)
+            n = max(1, len(set(dora)))
+            tw = (32, 30, 25, 19, 15)[n - 1]
+            row = 48 + n * (tw + 2)             # the word and the tiles, side by side
+            words("DORA", mx + 72 - row / 2 + 21, my - 14, 16, GOLD)
+            bonus(mx + 72 + row / 2 - n * (tw + 2) / 2, my - 14 - tw * 2 / 3, tw)
+            ty, tw_, th_, size = my + 32, w - 2 * deep - 18, 24, 18
+        else:
+            words(round_name, mx, my - 61, 23, GOLD, True, 148)
+            words(f"{left} TILES LEFT", mx, my - 40, 14, "#ff8a98" if low else CREAM)
+            tiles_left(mx - 66, my - 30, 132)
+            n = max(1, len(set(dora)))
+            tw = (27, 27, 27, 22, 17)[n - 1]
+            row = 44 + n * (tw + 2)             # the word and the tiles, side by side
+            words("DORA", mx - row / 2 + 18, my + 1, 13, GOLD)
+            bonus(mx + row / 2 - n * (tw + 2) / 2, my + 1 - tw * 2 / 3, tw)
+            words(f"HONBA {honba}    BETS {sticks}", mx, my + 33, 13, "#a9dcd8")
+            ty, tw_, th_, size = my + 56, w - 2 * deep - 12, 23, 14
+        fill(banner or ("#0b2e35" if not alarm else "#3a1622"), mx - tw_ / 2, ty - th_ / 2, tw_, th_, round_=5)
+        words(news, mx, ty, size, CREAM if banner else glow, room=tw_ - 10)
 
     def table_tile(self, tile, x, y, seat, w, sideways=False, stand=False, tag=None):
         glow = tile is not None and kind(tile) in self.game.dora
@@ -2162,7 +2278,7 @@ class App:
                 x, row = -w * 3, i // 6
             side = rt is turned
             tw = h if side else w
-            r = self.table_tile(rt.tile, x + tw / 2, (140 if self.solid else 133) + row * (h + 1) + (5 if side else 0),
+            r = self.table_tile(rt.tile, x + tw / 2, (146 if self.solid else 133) + row * (h + 1) + (5 if side else 0),
                                 seat, w, side, tag=(seat, i, rt.tile))
             x += tw + 1
         if r and self.game.last_discard == seat and p.river and not p.river[-1].called \
@@ -2254,6 +2370,7 @@ class App:
     def draw_side_buttons(self):
         s = self.screen
         for i, (label, on, act) in enumerate((
+                ("Auto-play (A)", self.auto, self.toggle_auto),
                 ("Coach (H)", self.coach, self.toggle_coach),
                 ("Auto-pass calls (N)", self.no_calls, self.toggle_calls),
                 ("Yaku list (Y)", None, lambda: self.goto("help")),
@@ -2858,6 +2975,13 @@ class App:
         self.coach = not self.coach
         self.advice = None
 
+    def toggle_auto(self):
+        """Hands your seat to the computer, or takes it back."""
+        self.auto = not self.auto
+        self.riichi_mode, self.advice = False, None
+        self.act_at = max(self.act_at, self.now)
+        self.tip = "Auto-play is on. Press it again to take over" if self.auto else "Auto-play is off. You're playing", self.now
+
     def toggle_calls(self):
         self.no_calls = not self.no_calls
 
@@ -2952,6 +3076,8 @@ class App:
         elif self.scene == "game":
             if k == pygame.K_h:
                 self.toggle_coach()
+            elif k == pygame.K_a:
+                self.toggle_auto()
             elif k == pygame.K_d:
                 self.next_design()
             elif k == pygame.K_p:

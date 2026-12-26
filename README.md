@@ -45,6 +45,8 @@ Riichi mahjong drawn like an early-90s TV anime. Play against three computer riv
 - Online games with one to three friends, using a six-digit code. Turn it on or off in Settings
 - A coach that suggests a move and says why. Follow it every time and you'll finish first in about 6 games out of 10
 - A 3D table: solid tiles in perspective, standing hands, shadows, and discards that fly in (or switch back to the flat view)
+- A screen in the middle of the table with the round, tiles left, dora, everyone's points, bets, whose turn it is and the latest call. It turns red when somebody declares riichi
+- An auto-play button in every kind of game, online too. It makes the coach's moves for you until you take over again
 - Anime cut-ins, yellow subtitles and an episode card before every hand
 - Short games (East only) or full games (East and South)
 - 58 places to play, each with its own view, table and weather. Gardens and lakes, a bamboo forest, a coral reef, a volcano, a jazz club, a barbershop, a ramen alley, a space station, a candy kingdom and many more. Or a new one every hand
@@ -96,6 +98,7 @@ Click a tile to discard it and click the buttons to call or win.
 | Key | Does |
 | --- | --- |
 | Space / Enter | Skip a cut-in, pass on a call, next hand |
+| A | Auto-play on/off |
 | H | Coach on/off |
 | N | Auto-pass calls (you can still win) |
 | Y | Yaku list |
@@ -124,6 +127,10 @@ Plug one in or pair it and press any button. Xbox, PlayStation, Switch and most 
 | Start | Menu |
 
 The arrow keys and Enter work the same way.
+
+### Auto-play
+
+Press **Auto-play** beside the table, or A on a keyboard. The computer makes your moves the way the coach would, and deals the next hand after a few seconds. Press it again to take over. It switches off when a new game starts. In an online game, the host still deals the next hand.
 
 ### Phone
 

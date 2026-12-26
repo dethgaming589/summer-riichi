@@ -163,8 +163,8 @@ def picture(cam, art, box):
     return s, (x0, y0)
 
 
-def console(cam, face, w, h, z=16):
-    """The raised scoreboard in the middle, with `face` lying on top."""
+def console(cam, face, w, h, z=2):
+    """The screen set into the middle of the table, with `face` as its picture."""
     base = rounded(-w / 2 - 5, -h / 2 - 5, w / 2 + 5, h / 2 + 5, 14)
     low = [cam.at(u, v, 0)[:2] for u, v in base]
     high = [cam.at(u, v, z)[:2] for u, v in base]
@@ -176,9 +176,9 @@ def console(cam, face, w, h, z=16):
     move = lambda pts: [((p[0] - x0) * k, (p[1] - y0) * k) for p in pts]
     pygame.draw.polygon(s, INK, move(whole))
     middle = [cam.at(u, v, z * .5)[:2] for u, v in base]
-    pygame.draw.polygon(s, "#0f2e28", move(hull(low + middle)))
-    pygame.draw.polygon(s, "#c98a54", move(hull(middle + high)))
-    pygame.draw.polygon(s, "#ecc48c", move(high), 2 * k)
+    pygame.draw.polygon(s, "#0a0e12", move(hull(low + middle)))
+    pygame.draw.polygon(s, "#2b343c", move(hull(middle + high)))
+    pygame.draw.polygon(s, "#93a3ae", move(high), 2 * k)
     far = [cam.at(m * w / 2, -h / 2, z) for m in (-1, 1)]
     near = [cam.at(m * w / 2, h / 2, z) for m in (-1, 1)]
     row = lambda e: ((e[0][0] - x0) * k, (e[1][0] - x0) * k, (e[0][1] - y0) * k)

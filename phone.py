@@ -26,7 +26,7 @@ HAND = 84                               # width of the tiles in your hand
 
 class PhoneApp(App):
     camera = table3d.Camera(640, 222, 32, 1300, 1255)
-    board = 352, 148
+    board = 348, 142
     throw = 200, 310
     video = pygame.Rect(350, 124, 580, 268)
     logo = (640, 30, 40), (640, 82, 52)
@@ -64,35 +64,6 @@ class PhoneApp(App):
             self.button((470, 240 + i * step, 340, step - 13), label, act, color, 32)
         self.draw_gallery_button()
 
-    def draw_centre(self):
-        g, s = self.game, self.screen
-        cx, cy = self.centre_at
-        box = pygame.Rect(0, 0, 352, 148)
-        box.center = cx, cy
-        pygame.draw.rect(s, INK, box.inflate(8, 8), border_radius=14)
-        pygame.draw.rect(s, "#1d4a40", box, border_radius=10)
-        self.put(g.round_name, (cx, cy - 22), 28, "center", big=True, color=GOLD)
-        self.put(f"{len(g.live)} left   Bets {g.sticks}   Honba {g.honba}", (cx, cy + 14), 18, "center")
-        for seat, p in enumerate(g.players):
-            up = g.turn == seat and not self.shows
-            wind = R.WIND_NAMES[g.seat_wind(seat) - 27][0]
-            t = self.art.text(f"{wind} {p.score}", 22, color=GOLD if up else CREAM)
-            t = pygame.transform.rotate(t, 90 * seat)
-            side = seat % 2
-            x, y = rotate(0, 150 if side else 53, seat)
-            s.blit(t, t.get_rect(center=(cx + x, cy + y)))
-            edge = 172 if side else 70
-            bw, bh = (6, 120) if side else (150, 6)
-            if up and int(self.now * 4) % 2:
-                x, y = rotate(0, edge, seat)
-                pygame.draw.rect(s, PINK, (cx + x - bw // 2, cy + y - bh // 2, bw, bh), border_radius=3)
-            elif p.riichi:
-                x, y = rotate(0, edge, seat)
-                r = pygame.Rect(0, 0, bw, bh)
-                r.center = cx + x, cy + y
-                pygame.draw.rect(s, CREAM, r, border_radius=3)
-                pygame.draw.circle(s, RED, r.center, 4)
-
     def draw_side(self, seat):
         p = self.game.players[seat]
         side = seat % 2
@@ -101,7 +72,7 @@ class PhoneApp(App):
         turned = next((r for r in shown if r.riichi), None)
         if gone is not None:
             turned = next((r for r in p.river[gone:] if not r.called), None)
-        start = (194 if side else 86) if self.solid else (189 if side else 80)  # rivers: two rows of nine
+        start = (196 if side else 89) if self.solid else (189 if side else 80)  # rivers: two rows of nine
         x, r = 0, None
         for i, rt in enumerate(shown):
             if i in (0, 9):
@@ -184,8 +155,9 @@ class PhoneApp(App):
         s = self.screen
         for i, (label, on, act) in enumerate((
                 ("Coach", self.coach, self.toggle_coach), ("No calls", self.no_calls, self.toggle_calls),
-                ("Yaku", None, self.show_yaku), ("Menu", None, lambda: self.goto("pause")))):
-            r = pygame.Rect(1018 + i % 2 * 130, 224 + i // 2 * 66, 124, 58)
+                ("Yaku", None, self.show_yaku), ("Menu", None, lambda: self.goto("pause")),
+                ("Auto-play", self.auto, self.toggle_auto))):
+            r = pygame.Rect(1018 + i % 2 * 130, 224 + i // 2 * 62, 254 if i == 4 else 124, 56)
             slab(s, r, "#1d4a40", CYAN if on else "#9cc48a", 10)
             self.put(label, (r.centerx, r.centery - (9 if on is not None else 0)), 21, "center", color=CYAN if on else CREAM)
             if on is not None:
