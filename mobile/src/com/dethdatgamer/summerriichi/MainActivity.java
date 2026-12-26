@@ -110,6 +110,7 @@ public class MainActivity extends Activity {
         if (path.endsWith(".wasm")) return "application/wasm";
         if (path.endsWith(".json")) return "application/json";
         if (path.endsWith(".png")) return "image/png";
+        if (path.endsWith(".webp")) return "image/webp";
         if (path.endsWith(".ogg")) return "audio/ogg";
         if (path.endsWith(".ttf")) return "font/ttf";
         if (path.endsWith(".py")) return "text/plain";

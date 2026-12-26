@@ -19,7 +19,7 @@ import pads
 import rules as R
 import table3d
 import upscale
-from scenery import EVERY, LABELS, PLACES, weather
+from scenery import EVERY, LABELS, LIGHT, NEW, PLACES, weather
 from splash import CUES, LENGTH as SPLASH_LENGTH, Splash
 from rules import kind, tile_name
 from wardrobe import BODY, COLOURS, OUTFITS, PEOPLE, SEATS, checked, colour_of, seated
@@ -303,6 +303,34 @@ class Art:
         low.blit(im, (0, H - im.get_height()))
         return low
 
+    def lay_table(self, what):
+        """Puts the table on the ground of a place.  In 3D the ground is tilted like the table is."""
+        ground = pygame.image.load(asset("scenes", self.place + "_ground.webp")).convert()
+        up = 184 if self.phone and what == "table3d" else 0     # see keep_top
+        out = pygame.Surface((W, H + up))
+        if what == "table3d":
+            flip = pygame.transform.flip
+            for back in (1, 0):         # the ground goes on, mirrored, further back and at the sides
+                at = lambda x, y: self.camera.at(x, y - 1000 * back, -150)
+                (x0, y0, far), (x1, _, _), (x2, y1, near), (x3, _, _) = at(-800, -560), at(800, -560), at(-800, 440), at(800, 440)
+                for i in (-1, 1, 0):
+                    x, dx = i * (x1 - x0), i * (x3 - x2)
+                    table3d.warp(out, flip(ground, bool(i), bool(back)) if i or back else ground,
+                                 (x0 + x, x1 + x, y0 + up), (x2 + dx, x3 + dx, y1 + up), far, near)
+        else:
+            out.blit(ground, (0, 0))
+            out.blit(pygame.transform.flip(ground, False, True), (0, ground.get_height()))
+        name = f"over_{what}" + ("_phone" if self.phone else "") + ".webp"
+        table = pygame.image.load(asset("scenes", name)).convert_alpha()
+        if self.place in LIGHT:
+            lit = pygame.Surface(table.get_size(), pygame.SRCALPHA)
+            lit.blit(table, (0, 0))
+            c = pygame.Color(LIGHT[self.place])
+            lit.fill((c.r, c.g, c.b, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            table = lit
+        out.blit(table, (0, up))
+        return out
+
     def view(self, what):
         """The title, table or table3d picture of the place being shown."""
         if self.place == "garden":
@@ -311,8 +339,11 @@ class Art:
         if key not in self.views:
             while len(self.views) > 5:  # they're big: keep the last few
                 del self.views[next(iter(self.views))]
-            name = f"{self.place}_{what}" + ("_phone" if self.phone and what != "title" else "")
-            im = pygame.image.load(asset("scenes", name + ".jpg")).convert()
+            if self.place in NEW and what != "title":
+                im = self.lay_table(what)
+            else:
+                name = f"{self.place}_{what}" + ("_phone" if self.phone and what != "title" else "")
+                im = pygame.image.load(asset("scenes", name + (".webp" if self.place in NEW else ".jpg"))).convert()
             if self.phone and what == "table3d":
                 im = self.keep_top(self.place, im)
             if self.phone and what == "title":      # a wide slice of the tall picture
@@ -545,6 +576,7 @@ class App:
         self.art = None
         self.apply_size()
         self.art = Art()
+        self.art.camera = self.camera
         pygame.display.set_icon(self.art.img["icon"])
         self.clock = pygame.time.Clock()
         self.now = 0.0
@@ -817,6 +849,7 @@ class App:
             self.back_to = self.scene
             self.page = 0
             self.tile_page = [d[0] for d in DESIGNS].index(self.art.design) // 6
+            self.place_page = self.page_of_place()
         self.scene = scene
 
     # ----------------------------------------------------------------- game
@@ -1112,6 +1145,21 @@ class App:
     def next_place(self):
         names = [p[0] for p in PLACES]
         self.choose_place(names[(names.index(self.art.place) + 1) % len(names)])
+        self.tip = LABELS[self.art.place], self.now
+
+    # the first page has the original eight and SURPRISE ME; the rest follow
+    ALL_PLACES = PLACES[:8] + [(EVERY, "SURPRISE ME", "A new place every hand")] + PLACES[8:]
+
+    def places_per_page(self):
+        return 9 if H > 700 else 10
+
+    def page_of_place(self):
+        chosen = self.settings.get("place", "garden")
+        at = next((i for i, p in enumerate(self.ALL_PLACES) if p[0] == chosen), 0)
+        return at // self.places_per_page()
+
+    def turn_places(self, way):
+        self.place_page = (self.place_page + way) % math.ceil(len(self.ALL_PLACES) / self.places_per_page())
 
     def draw_places(self):
         s = self.screen
@@ -1120,7 +1168,8 @@ class App:
         self.put("PLACES TO PLAY", (640, 54 if tall else 30), 54 if tall else 36, "center", big=True, color=GOLD, outline=5, slant=.2)
         cols, cw, ch, top = (3, 392, 232, 104) if tall else (5, 246, 212, 62)
         chosen = self.settings.get("place", "garden")
-        for i, (name, label, about) in enumerate(PLACES + [(EVERY, "SURPRISE ME", "A new place every hand")]):
+        n = self.places_per_page()
+        for i, (name, label, about) in enumerate(self.ALL_PLACES[self.place_page * n:][:n]):
             r = pygame.Rect((640 - cols * cw // 2) + i % cols * cw + 6, top + i // cols * ch, cw - 12, ch - 12)
             on, hot = name == chosen, r.collidepoint(self.mouse)
             pygame.draw.rect(s, INK, r.inflate(8, 8), border_radius=12)
@@ -1132,7 +1181,7 @@ class App:
             else:
                 key = "small", name, box.w
                 if key not in self.art.cache:
-                    im = pygame.image.load(asset("scenes", name + "_small.jpg")).convert()
+                    im = pygame.image.load(asset("scenes", name + ("_small.webp" if name in NEW else "_small.jpg"))).convert()
                     k = max(box.w / 400, box.h / 225)
                     im = pygame.transform.smoothscale(im, (int(400 * k) + 1, int(225 * k) + 1))
                     cut = pygame.Surface(box.size)
@@ -1144,7 +1193,12 @@ class App:
             if on:
                 pygame.draw.rect(s, GOLD, r, 4, border_radius=8)
             self.buttons.append((r, lambda n=name: self.choose_place(n)))
-        self.button((530, H - 118, 220, 80) if tall else (530, H - 88, 220, 74), "DONE", lambda: self.goto(self.back_to), RED, 30)
+        y, h = (H - 118, 80) if tall else (H - 88, 74)
+        self.button((290, y, 210, h), "< BACK A PAGE", lambda: self.turn_places(-1), "#7d3fa0", 18)
+        self.button((530, y, 220, h), "DONE", lambda: self.goto(self.back_to), RED, 30)
+        self.button((780, y, 210, h), "MORE >", lambda: self.turn_places(1), "#7d3fa0", 26)
+        pages = math.ceil(len(self.ALL_PLACES) / n)
+        self.put(f"Page {self.place_page + 1} of {pages}", (1010, y + h // 2), 22, "midleft", outline=3)
 
     # --------------------------------------------------------- tile designs
     def choose_design(self, name):
@@ -2298,6 +2352,8 @@ class App:
             self.turn_page(way)
         elif self.scene == "tiles":
             self.tile_page = (self.tile_page + way) % ((len(DESIGNS) + 5) // 6)
+        elif self.scene == "places":
+            self.turn_places(way)
         elif self.scene == "music":
             self.song_page = max(0, min((len(self.music.songs()) - 1) // 8, self.song_page + way))
         elif self.scene == "wardrobe":
@@ -2415,7 +2471,9 @@ class App:
                 wave = .5 + .5 * math.sin(self.now * 7)
                 pygame.draw.rect(self.full, INK, r.inflate(4, 4), 9, border_radius=14)
                 pygame.draw.rect(self.full, pygame.Color(CYAN).lerp("white", wave), r, 5, border_radius=12)
-        if self.tip and 0 <= self.now - self.tip[1] < 5 and self.scene != "splash":
+        # the controller help shows anywhere, the name of a new place only at the table
+        if self.tip and 0 <= self.now - self.tip[1] < (5 if self.tip[0] == self.PAD_HELP else 2.5) and (
+                self.scene == "game" or self.tip[0] == self.PAD_HELP and self.scene != "splash"):
             w = self.art.font(19).size(self.tip[0])[0] + 56
             r = pygame.Rect(640 - w // 2, 52 if H > 700 else 4, w, 44)    # never over your tiles
             slab(self.screen, r, "#17322c", CYAN, 10)
@@ -2604,14 +2662,14 @@ class Demo:
     """The launcher's preview.  It isn't a film: a second copy of the game plays itself,
     so it always shows the real thing."""
     # length, who sits down, places, designs, what to show, caption
-    REEL = [(6.4, ("you", "maya", "julian", "kaede"), ("beach", "sakura", "city", "fest"), ("classic",), "table",
-             "PLAY IN 8 PLACES"),
+    REEL = [(6.4, ("you", "maya", "julian", "kaede"), ("castle", "ramen", "reef", "space"), ("classic",), "table",
+             f"PLAY IN {len(PLACES)} PLACES"),
             (1.7, ("you", "maya", "julian", "kaede"), ("fest",), ("classic",), ("Riichi", 1), "NEW: MAYA"),
             (5.6, ("maya", "julian", "goro", "reika"), ("moon",), ("ocean", "gold", "candy", "space"), "table",
              "16 TILE DESIGNS"),
             (1.7, ("maya", "you", "julian", "reika"), ("maple",), ("classic",), ("Ron", 2), "NEW: JULIAN"),
             (6.0, ("julian", "maya", "goro", "you"), ("sakura",), ("classic",), "clothes", "6 CHARACTERS, 20 OUTFITS"),
-            (5.0, ("julian", "reika", "kaede", "maya"), ("snow", "maple"), ("classic", "ice"), "table",
+            (5.0, ("julian", "reika", "kaede", "maya"), ("aurora", "jazz"), ("classic", "ice"), "table",
              "RIICHI IN 3D")]
     CLOTHES = [("julian", "varsity", 0), ("maya", "overalls", 0), ("goro", "royal", 0), ("reika", "kimono", 3),
                ("julian", "tux", 0), ("maya", "dress", 8), ("kaede", "puffer", 5), ("you", "dashiki", 0)]

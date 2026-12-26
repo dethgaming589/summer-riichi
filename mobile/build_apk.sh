@@ -17,11 +17,11 @@ cp index.html $WEB/
 for f in main phone engine ai rules yaku wardrobe table3d upscale scenery splash music pads; do cp ../$f.py $G/; done
 cp pygame_shim.py $G/pygame.py
 cp -r ../art ../tiles ../fonts ../gallery ../outfits ../shaders ../scenes ../splash ../music $G/
-rm -f $G/art/title.png $G/art/table.png $G/art/tv.png $G/art/cover.png $G/scenes/*_table.jpg $G/scenes/*_table3d.jpg
+rm -f $G/art/title.png $G/art/table.png $G/art/tv.png $G/art/cover.png $G/scenes/*_table.jpg $G/scenes/*_table3d.jpg $G/scenes/over_table.webp $G/scenes/over_table3d.webp
 python3 -c "
 import glob, json, os
 os.chdir('$G')
-json.dump({'images': sorted(glob.glob('art/*.png') + glob.glob('tiles/*.png') + glob.glob('tiles/*/*.png') + glob.glob('outfits/*.png') + glob.glob('scenes/*.jpg') + glob.glob('splash/*.png') + glob.glob('gallery/*.jpg')),
+json.dump({'images': sorted(glob.glob('art/*.png') + glob.glob('tiles/*.png') + glob.glob('tiles/*/*.png') + glob.glob('outfits/*.png') + glob.glob('scenes/*.jpg') + glob.glob('scenes/*.webp') + glob.glob('splash/*.png') + glob.glob('gallery/*.jpg')),
            'python': sorted(glob.glob('*.py'))}, open('files.json', 'w'))"
 aapt package -f -M AndroidManifest.xml -S res -A out/assets -I "$ANDROID_JAR" -0 arsc -F out/base.apk
 javac --release 8 -Xlint:-options -cp "$ANDROID_JAR" -d out/cls src/com/dethdatgamer/summerriichi/*.java

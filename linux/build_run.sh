@@ -11,7 +11,7 @@ python3 -m PyInstaller --noconfirm --clean --onedir --windowed --name SummerRiic
 P="$OUT/payload"
 mkdir "$P"
 mv "$OUT/dist/SummerRiichi" "$P/game"
-rm -f "$P"/game/_internal/art/*_phone.png "$P"/game/_internal/scenes/*_phone.jpg
+rm -f "$P"/game/_internal/art/*_phone.png "$P"/game/_internal/scenes/*_phone.jpg "$P"/game/_internal/scenes/*_phone.webp
 # these must come from the player's own system, or graphics drivers can fail
 rm -f "$P"/game/_internal/libstdc++.so* "$P"/game/_internal/libgcc_s.so* "$P"/game/_internal/libz.so*
 # libraries this computer forces into every program don't belong in the game

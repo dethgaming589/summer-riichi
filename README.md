@@ -18,7 +18,7 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 |---|---|
 | ![Launcher](media/launcher.jpg) | ![Deth Media splash](media/splash.jpg) |
 
-| Eight places to play | On Android |
+| Pick from 58 places | On Android |
 |---|---|
 | ![Places](media/places.jpg) | ![Phone version](media/phone.jpg) |
 
@@ -30,6 +30,10 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 |---|---|
 | ![Playing with a controller](media/controller.jpg) | ![Settings](media/settings.jpg) |
 
+### All 58 places
+
+![All the places](media/all-places.jpg)
+
 ## About the game
 
 - Full riichi rules: riichi, pon, chi, kan, furiten, dora, red fives and every standard yaku
@@ -38,7 +42,7 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 - A 3D table: solid tiles in perspective, standing hands, shadows, and discards that fly in (or switch back to the flat view)
 - Anime cut-ins, yellow subtitles and an episode card before every hand
 - Short games (East only) or full games (East and South)
-- Eight places to play, each with its own view, table and weather: summer garden, moonlit pond, sunset beach, lantern festival, cherry blossoms, maple temple, snow village and city rooftop. Or a new one every hand
+- 58 places to play, each with its own view, table and weather. Gardens and lakes, a bamboo forest, a coral reef, a volcano, a jazz club, a barbershop, a ramen alley, a space station, a candy kingdom and many more. Or a new one every hand
 - A launcher screen where the game plays itself as a live preview
 - A DETH MEDIA splash where a ninja summons the words at the moonlit pond
 - 16 tile designs, including big easy-to-read numbers
@@ -139,7 +143,7 @@ Not included: pao (liability payments), and ron on a closed kan for thirteen orp
 
 ## About the source code
 
-About 5,500 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
+About 5,700 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
 
 ```
 rules.py  ->  engine.py  ->  main.py  ->  phone.py
@@ -157,7 +161,7 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 | `music.py` | The music player: the lofi tracks and your own songs |
 | `pads.py` | Game controllers |
 | `phone.py` | The wide phone layout. Run it on a computer to preview it |
-| `scenery.py` | The places, and the petals, snow, fireflies and fireworks |
+| `scenery.py` | The places and what's in the air there: petals, snow, rain, fireflies, bubbles, sparks and fireworks |
 | `splash.py` | The DETH MEDIA card: the ninja, the dragon and the monk |
 | `table3d.py` | The 3D table: a tilted camera and solid tiles, drawn with plain pygame |
 | `upscale.py`, `shaders/` | FSR 1 and NVIDIA Image Scaling on the graphics card |
@@ -178,6 +182,8 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 **How the Android version works:** the same Python code runs inside the app with Pyodide. `mobile/pygame_shim.py` stands in for pygame and draws on the phone's own graphics.
 
 **How the 3D works:** `table3d.py` keeps every tile as a box in table coordinates and works out where its corners land on the screen. Tiles that aren't moving are drawn once and reused, so it stays light. Change `camera` in `main.py` to tilt or zoom the view.
+
+**How the places work:** each new place in `scenes/` is only two paintings, a view and the ground seen from above. `lay_table` in `main.py` tilts the ground to match the table, lays the table on top and tints it with that place's light. That keeps all 58 to about 15 MB. To add one, save `name_title.webp` (1280 x 960), `name_ground.webp` (1280 x 800) and `name_small.webp` (400 x 225), then add a line to `PLACES` in `scenery.py`.
 
 **How the launcher preview works:** it isn't a video file. `Demo` in `main.py` runs a second, silent copy of the game that the computer plays, so it always matches the real thing.
 
