@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Summer Riichi - riichi mahjong in the style of an early-90s TV anime."""
 import array
+import contextlib
 import copy
 import json
 import math
 import os
 import random
 import sys
+import warnings
 
 import pygame
 
 import ai
 import engine
 import music
+import pads
 import rules as R
 import table3d
 import upscale
@@ -23,7 +26,7 @@ from wardrobe import BODY, COLOURS, OUTFITS, PEOPLE, SEATS, checked, colour_of, 
 from yaku import YAKU, english
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-W, H = 1280, 960                       # 4:3, like the TVs it would have aired on
+W, H = 1280, 960                       # the stage; wider screens get more garden on both sides
 CX, CY = 640, 374                      # middle of the table
 PINK, GOLD, CYAN, RED, GREEN = "#ff4f8b", "#ffd24a", "#4fe0ff", "#d8323c", "#5cf0a0"
 INK, CREAM = "#16241f", "#fff4dc"
@@ -87,11 +90,13 @@ DESIGNS = [("classic", "CLASSIC", "Ivory and orange"), ("midnight", "MIDNIGHT", 
            ("pixel", "PIXEL", "Old game console"), ("gold", "ROYAL GOLD", "Gold on red lacquer"),
            ("brush", "BRUSH", "Black ink on paper"), ("cards", "CARDS", "Hearts, spades, clubs"),
            ("fruit", "FRUIT", "Oranges and cherries"), ("ice", "ICE", "Snowflakes and pines")]
-# window sizes to choose from; the picture keeps its 4:3 shape
-SIZES = [(640, 480), (800, 600), (1024, 768), (1280, 960), (1440, 1080), (1600, 1200), (1664, 1248),
-         (1920, 1440), (2176, 1632), (2560, 1920), (2880, 2160)]
+# window sizes to choose from; the picture fills any shape
+SIZES = [(1024, 768), (1280, 720), (1280, 960), (1366, 768), (1600, 900), (1920, 1080), (1920, 1200), (2560, 1080),
+         (2560, 1440), (3200, 1800), (3440, 1440), (3840, 2160)]
+FULL_HD = 1920, 1080
+ARROWS = {pygame.K_UP: "up", pygame.K_DOWN: "down", pygame.K_LEFT: "left", pygame.K_RIGHT: "right"}
 # AMD's names for how much bigger the picture gets
-FSR_STEPS = {1664: "FSR Ultra Quality", 1920: "FSR Quality", 2176: "FSR Balanced", 2560: "FSR Performance"}
+FSR_STEPS = {1.3: "FSR Ultra Quality", 1.5: "FSR Quality", 1.7: "FSR Balanced", 2: "FSR Performance"}
 
 
 def settings_file():
@@ -286,9 +291,17 @@ class Art:
         self.names.update({(4, "red"): "Man5-Dora", (13, "red"): "Pin5-Dora", (22, "red"): "Sou5-Dora"})
         self.wear = checked(None)       # who wears what
         self.img = {}
+        self.wides, self.tops = {}, {}
         for f in os.listdir(asset("art")):
             im = pygame.image.load(asset("art", f))
             self.img[f[:-4]] = im.convert() if f.startswith(("title", "table", "cover")) else im.convert_alpha()
+
+    def keep_top(self, place, im):
+        """The phone's table pictures are taller than the stage.  The extra is for squarer screens."""
+        self.tops[place] = im
+        low = pygame.Surface((W, H))
+        low.blit(im, (0, H - im.get_height()))
+        return low
 
     def view(self, what):
         """The title, table or table3d picture of the place being shown."""
@@ -300,12 +313,82 @@ class Art:
                 del self.views[next(iter(self.views))]
             name = f"{self.place}_{what}" + ("_phone" if self.phone and what != "title" else "")
             im = pygame.image.load(asset("scenes", name + ".jpg")).convert()
+            if self.phone and what == "table3d":
+                im = self.keep_top(self.place, im)
             if self.phone and what == "title":      # a wide slice of the tall picture
                 wide = pygame.Surface((W, H))
                 wide.blit(im, (0, -60))
                 im = wide
             self.views[key] = im
         return self.views[key]
+
+    def wide(self, what, size):
+        """The same picture for a screen of another shape.  Views are enlarged to cover it.
+        The table has to stay where it is, so the ground around it carries on instead."""
+        w, h = size
+        if (w, h) == (W, H):
+            return self.view(what)
+        key = self.place, what, w, h
+        if key in self.wides:
+            return self.wides[key]
+        while len(self.wides) > 2:
+            del self.wides[next(iter(self.wides))]
+        im, out = self.view(what), pygame.Surface((w, h))
+        if what == "title":
+            k = max(w / W, h / H)
+            bw, bh = math.ceil(W * k), math.ceil(H * k)
+            out.blit(pygame.transform.smoothscale(im, (bw, bh)), ((w - bw) // 2, int((h - bh) * .3)))
+        else:
+            ox, oy = (w - W) // 2, (h - H) // 2
+            tall = pygame.Surface((W, h))
+            if self.phone:
+                self.view("table3d")    # makes sure its top is loaded
+            sky = self.tops.get(self.place) if self.phone else None
+            if sky:                     # the phone's pictures have more above
+                up, deep = 184, 100
+                tall.blit(sky, (0, oy - up))
+            else:
+                up, deep = 0, 200
+            tall.blit(im, (0, oy))
+            for i in range(math.ceil((oy - up) / 100)):     # neighbours are mirrored, so no seams show
+                strip = pygame.Surface((W, 100))
+                strip.blit(sky or im, (0, 0))
+                tall.blit(strip if i % 2 else pygame.transform.flip(strip, False, True), (0, oy - up - 100 * (i + 1)))
+            for i in range(math.ceil(oy / deep)):
+                strip = pygame.Surface((W, deep))
+                strip.blit(im, (0, deep - H))
+                tall.blit(strip if i % 2 else pygame.transform.flip(strip, False, True), (0, oy + H + deep * i))
+            out.blit(tall, (ox, 0))
+            for side, x in ((0, 0), (1, 230 - W)):
+                strip = pygame.Surface((230, h))
+                strip.blit(tall, (x, 0))
+                other = pygame.transform.flip(strip, True, False)
+                for i in range(math.ceil(ox / 230)):
+                    out.blit(strip if i % 2 else other, (ox + W + 230 * i if side else ox - 230 * (i + 1), 0))
+        self.wides[key] = out
+        return out
+
+    def eyes(self, name, wide):
+        im = self.img[name + "_cut"]
+        if wide == W:
+            return im
+        key = "eyes", name, wide
+        if key not in self.cache:
+            for k in [k for k in self.cache if k[0] == "eyes" and k[2] != wide]:
+                del self.cache[k]
+            self.cache[key] = pygame.transform.smoothscale(im, (wide, 360 * wide // W))
+        return self.cache[key]
+
+    def screen_glass(self, size):
+        """The old TV's scan lines and dark corners."""
+        if size == (W, H):
+            return self.img["tv"]
+        key = "tv", *size
+        if key not in self.cache:
+            for k in [k for k in self.cache if k[0] == "tv"]:
+                del self.cache[k]
+            self.cache[key] = pygame.transform.smoothscale(self.img["tv"], size)
+        return self.cache[key]
 
     def font(self, size, big=False):
         key = (size, big)
@@ -444,7 +527,6 @@ def slab(surface, rect, fill, border=PINK, lean=14):
 # --------------------------------------------------------------------- app ---
 class App:
     camera = table3d.Camera(640, 348, 40, 1420, 1410)   # looks down on the 3D table
-    upscaler, upscale_failed = None, False
     board = 204, 204                    # the scoreboard in the middle
 
     def __init__(self, seed=None, headless=False):
@@ -460,9 +542,8 @@ class App:
         except (pygame.error, IndexError):
             self.desktop = (W, H)
         self.headless = headless
+        self.art = None
         self.apply_size()
-        pygame.display.set_caption("Summer Riichi")
-        self.screen = pygame.Surface((W, H), 0, 32)
         self.art = Art()
         pygame.display.set_icon(self.art.img["icon"])
         self.clock = pygame.time.Clock()
@@ -504,57 +585,118 @@ class App:
         self.dragging = False
         self.game = None
         self.running = True
+        # game controllers
+        self.pads = pads.Pads()
+        self.pad_on = False             # was a controller the last thing used?
+        self.named = {}                 # where each button is, by its label
+        self.focus_at = None            # what the highlight was last placed for
+        self.tip = None                 # (words, when) shown at the top for a moment
 
     def remember(self, **changes):
         self.settings.update(changes)
         save_settings(self.settings)
 
     # ---------------------------------------------------------- window size
+    upscaler, upscale_failed = None, False
+    win = None                          # the window itself, for changing its size in place
+    fitted = None
+    full, ox, oy, slack = None, 0, 0, 0
+
     def size_choices(self):
-        """Automatic, every size that fits this screen, and full screen."""
+        """Full screen, a window, and every size that fits this screen."""
         dw, dh = self.desktop
-        return ["auto"] + [s for s in SIZES if s[0] <= dw and s[1] <= dh] + ["full"]
+        return ["full", "auto"] + [s for s in SIZES if s == FULL_HD or s[0] <= dw and s[1] <= dh]
 
     def current_size(self):
-        size = self.settings.get("size", "auto")
+        size = self.settings.get("size", "full")
         size = tuple(size) if isinstance(size, list) else size
-        return size if size in self.size_choices() else "auto"
+        return size if size in self.size_choices() else "full"
+
+    def fills(self, size):
+        """Sizes as big as the screen itself are shown without a window frame."""
+        return size == "full" or size != "auto" and (size[0] >= self.desktop[0] or size[1] >= self.desktop[1])
 
     def apply_size(self):
-        size, flags = self.current_size(), pygame.RESIZABLE
-        dw, dh = self.desktop
+        size = self.current_size()
         if self.headless:
-            size = (W, H)
-        elif size == "full":
-            size, flags = (dw, dh), pygame.FULLSCREEN
-        elif size == "auto":
-            scale = min(1, (dw - 40) / W, (dh - 110) / H)
-            size = (int(W * scale), int(H * scale))
-        self.open_window(size, flags)
+            self.window = pygame.display.set_mode((W, H))
+        elif self.win is None:
+            self.open_window(size)
+        else:
+            self.shape_window(size)
+        self.fit()
 
-    def open_window(self, size, flags):
-        """With an upscaler on, the graphics card draws the window; otherwise pygame does."""
-        self.upscaler, self.upscale_failed = None, False
-        kind = self.upscale_kind()
-        if kind != "off" and not self.headless:
-            # noted first, so that a graphics driver that crashes is only tried once
-            self.remember(upscale="off", trying=kind)
+    def shape_window(self, size):
+        """Changes the window that's already there.  Opening another would flicker."""
+        dw, dh = self.desktop
+        if self.fills(size):
+            self.win.set_fullscreen(True)
+            return
+        self.win.set_windowed()
+        self.win.restore()
+        self.win.size = (int(dw * .82), int(dh * .82)) if size == "auto" else size
+        self.win.position = pygame.WINDOWPOS_CENTERED
+
+    def open_window(self, size):
+        """The graphics card draws the window if it can; otherwise pygame does.  The same window
+        is kept while upscaling or the size is changed."""
+        flags, start = pygame.RESIZABLE | pygame.HIDDEN, (1280, 720)
+        if self.settings.get("gl") == "trying":     # it crashed the game last time
+            self.remember(gl=False, upscale="off")
+        self.upscaler = None
+        if self.settings.get("gl") is not False:
             try:
-                self.window = pygame.display.set_mode(size, flags | pygame.OPENGL | pygame.DOUBLEBUF)
-                self.upscaler = upscale.Upscaler(kind, (W, H))
-                self.upscaler.show(pygame.Surface((W, H), 0, 32), self.window_size(), self.viewport())
+                import moderngl     # noqa: F401  (only to see that it's there)
+                self.remember(gl="trying")
+                self.window = pygame.display.set_mode(start, flags | pygame.OPENGL | pygame.DOUBLEBUF)
+                self.upscaler = upscale.Upscaler(self.upscale_kind(), (W, H))
+                self.upscaler.show(pygame.Surface((W, H), 0, 32), start, pygame.Rect(0, 0, *start))
                 pygame.display.flip()
-                self.remember(upscale=kind, trying=None, upscale_error=None)
-                return
-            except Exception as e:      # no OpenGL 3.3, or moderngl isn't installed
-                self.upscaler, self.upscale_failed = None, True
-                self.remember(trying=None, upscale_error=repr(e)[:300])
+                self.remember(gl=True, upscale_error=None)
+            except ImportError as e:
+                self.remember(upscale_error=repr(e)[:300])
+            except Exception as e:      # no OpenGL 3.3
+                self.upscaler = None
+                self.remember(gl=False, upscale_error=repr(e)[:300])
                 pygame.display.quit()   # leave the OpenGL window behind completely
                 pygame.display.init()
-        self.window = pygame.display.set_mode(size, flags)
+        if self.upscaler is None:
+            self.window = pygame.display.set_mode(start, flags)
         pygame.display.set_caption("Summer Riichi")
-        if hasattr(self, "art"):
+        if self.art:
             pygame.display.set_icon(self.art.img["icon"])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            self.win = pygame.Window.from_display_module()
+        self.win.minimum_size = 480, 320
+        self.shape_window(size)
+        self.win.show()
+
+    def window_shape(self):
+        """Width, height, and how much to keep clear at each end for a camera hole."""
+        return *self.window_size(), 0
+
+    def fit(self):
+        """Makes the picture the same shape as the window, so it reaches every edge.  The stage,
+        W x H, stays in the middle; ox and oy are the extra on each side of it."""
+        shape = self.window_shape()
+        if shape == self.fitted or min(shape[:2]) < 1:
+            return False
+        self.fitted = shape
+        ww, wh, safe = shape
+        k = min((ww - 2 * safe) / W, wh / H)
+        self.ox = max(0, min(W, round((ww / k - W) / 2)))
+        self.oy = max(0, min(H, round((wh / k - H) / 2)))
+        self.slack = max(0, self.ox - math.ceil(safe / k))      # how far the side panels may move out
+        self.new_picture()
+        return True
+
+    def new_picture(self):
+        self.full = pygame.Surface((W + 2 * self.ox, H + 2 * self.oy), 0, 32)
+        self.screen = self.full.subsurface((self.ox, self.oy, W, H))
+        self.layer = self.layer_key = None
+        if self.upscaler:
+            self.upscaler.resize(self.full.get_size())
 
     def upscale_kind(self):
         kind = self.settings.get("upscale")
@@ -562,29 +704,85 @@ class App:
 
     def change_upscale(self, step):
         kinds = list(upscale.NAMES)
-        self.remember(upscale=kinds[(kinds.index(self.upscale_kind()) + step) % len(kinds)])
-        self.apply_size()
+        kind = kinds[(kinds.index(self.upscale_kind()) + step) % len(kinds)]
+        self.upscale_failed = False
+        if self.upscaler is None and not self.headless:     # it didn't work before: try once more
+            self.remember(gl=None)
+            self.win = None
+            self.apply_size()
+            self.fitted = None
+            self.fit()
+        if self.upscaler:
+            try:
+                self.upscaler.choose(kind)
+            except Exception as e:
+                self.remember(upscale_error=repr(e)[:300])
+                kind, self.upscale_failed = "off", True
+                self.upscaler.choose(kind)
+        elif not self.headless:
+            kind, self.upscale_failed = "off", True
+        self.remember(upscale=kind)
 
     def upscale_about(self):
         if self.upscale_failed:
             return "This computer's graphics can't run it, so it's off."
         if self.upscale_kind() == "off":
-            return "Sharper big windows, on AMD, Intel or NVIDIA graphics."
-        scale = self.viewport().w / W
+            return "Sharper big screens, on AMD, Intel or NVIDIA graphics."
+        scale = self.viewport().h / self.full.get_height()
         if scale <= 1:
-            return "It starts working above 1280 x 960. Pick a bigger resolution."
-        name = FSR_STEPS.get(self.viewport().w) if self.upscale_kind() == "fsr" else None
-        return f"On: 1280 x 960 made {scale:.2g} times bigger" + (f" ({name})" if name else "")
+            return "It starts working when the window is taller than 960."
+        name = FSR_STEPS.get(round(scale, 2)) if self.upscale_kind() == "fsr" else None
+        return f"On: the picture is made {scale:.3g} times bigger" + (f" ({name})" if name else "")
 
     def change_size(self, step):
         choices = self.size_choices()
-        new = choices[(choices.index(self.current_size()) + step) % len(choices)]
-        self.remember(size=new)
+        self.choose_size(choices[(choices.index(self.current_size()) + step) % len(choices)])
+
+    def choose_size(self, size):
+        self.remember(size=size)
         self.apply_size()
 
     def size_name(self):
         size = self.current_size()
-        return {"auto": "AUTOMATIC", "full": "FULL SCREEN"}.get(size) or f"{size[0]} x {size[1]}"
+        return {"auto": "WINDOW", "full": "FULL SCREEN"}.get(size) or f"{size[0]} x {size[1]}"
+
+    # ----------------------------------------------------- the whole picture
+    def backdrop(self, amount=0, sky=0):
+        """The view behind a menu, from edge to edge."""
+        self.full.blit(self.art.wide("title", self.full.get_size()), (0, 0))
+        if amount:
+            self.air(amount, sky)
+
+    def air(self, amount, sky=0, place=None):
+        fw, fh = self.full.get_size()
+        weather(self.full, place or self.art.place, self.now, fw, fh, amount * fw / W, sky and sky + self.oy)
+
+    def shade(self, color):
+        """Darkens everything."""
+        dark = pygame.Surface(self.full.get_size(), pygame.SRCALPHA)
+        dark.fill(color)
+        self.full.blit(dark, (0, 0))
+
+    def stand_out(self, picture, x, y, push=None):
+        """Someone standing at the bottom of the picture.  push: how far to the side they move on
+        a wide screen, -1 to 1."""
+        if push is None:
+            push = max(-1, min(1, (x + picture.get_width() / 2) / 640 - 1))
+        self.full.blit(picture, (int(self.ox + x + push * self.ox), y + 2 * self.oy))
+
+    @contextlib.contextmanager
+    def slid(self, side):
+        """Draws at the left (-1) or right (1) edge of a wide screen instead of on the stage."""
+        dx = side * self.slack
+        if not dx:
+            yield
+            return
+        before = self.screen, self.mouse, len(self.buttons)
+        self.screen = self.full.subsurface((self.ox + dx, self.oy, W, H))
+        self.mouse = self.mouse[0] - dx, self.mouse[1]
+        yield
+        self.screen, self.mouse, n = before
+        self.buttons[n:] = [(rect.move(dx, 0), act) for rect, act in self.buttons[n:]]
 
     # --------------------------------------------------------- small helpers
     def put(self, text, pos, size=20, anchor="topleft", **kw):
@@ -607,6 +805,7 @@ class App:
             t = self.put(label, (x, r.centery), size, "center", color=ink, big=True)
         for i, tile in enumerate(tiles):
             self.screen.blit(self.art.tile(tile, 36), (t.right + 10 + i * 38, r.centery - 24))
+        self.named[label] = rect
         self.buttons.append((rect, action))
 
     def click(self, action):
@@ -762,20 +961,22 @@ class App:
 
     # --------------------------------------------------------------- scenes
     def draw(self):
-        self.buttons = []
+        self.buttons, self.named = [], {}
         {"splash": self.draw_splash, "places": self.draw_places, "music": self.draw_music, "cover": self.draw_cover, "tiles": self.draw_designs,
          "wardrobe": self.draw_wardrobe, "settings": self.draw_settings, "sound": self.draw_sound, "gallery": self.draw_gallery,
          "title": self.draw_title, "game": self.draw_game, "help": self.draw_help}[self.scene]()
         self.draw_song_note()
+        self.draw_focus()
         if self.tv and not self.card_draws_tv():
             tick = int(self.now * 12)   # film grain moves at animation speed
             r = random.Random(tick)
             g = self.art.img["grain"]
             ox, oy = -r.randrange(32), -r.randrange(32)
-            for gx in range(0, W + 32, 672):
-                for gy in range(0, H + 32, 512):
-                    self.screen.blit(g, (gx + ox, gy + oy))
-            self.screen.blit(self.art.img["tv"], (0, 0))
+            fw, fh = self.full.get_size()
+            for gx in range(0, fw + 32, 672):
+                for gy in range(0, fh + 32, 512):
+                    self.full.blit(g, (gx + ox, gy + oy))
+            self.full.blit(self.art.screen_glass((fw, fh)), (0, 0))
 
     def card_draws_tv(self):
         return self.upscaler is not None
@@ -786,9 +987,6 @@ class App:
             self.splash = Splash(asset("splash"), (W, H))
             self.splash_at = self.now
             self.splash_cues = [(when / 60, sound) for when, sound in CUES]
-            place, self.art.place = self.art.place, "moon"
-            self.splash_view = self.art.view("title")
-            self.art.place = place
         t = self.now - self.splash_at
         while self.splash_cues and t >= self.splash_cues[0][0]:
             self.sounds.play(self.splash_cues.pop(0)[1])
@@ -796,11 +994,15 @@ class App:
             self.end_splash()
             self.draw_cover()
             return
-        self.splash.draw(self.screen, self.splash_view, t)
-        weather(self.screen, "moon", self.now, W, H, .8)
+        place, self.art.place = self.art.place, "moon"
+        self.backdrop()
+        self.art.place = place
+        self.shade(self.splash.night(t))
+        self.splash.draw(self.screen, t)
+        self.air(.8, 0, "moon")
 
     def end_splash(self):
-        self.scene, self.splash, self.splash_view = "cover", None, None
+        self.scene, self.splash = "cover", None
 
     # the launcher: where the video window goes, the logo's middle and size, and who stands where
     video = pygame.Rect(312, 208, 656, 492)
@@ -811,10 +1013,9 @@ class App:
     def draw_cover(self):
         """The launcher screen: everybody, and a preview of the game.  Any click goes on to the menu."""
         s = self.screen
-        s.blit(self.art.view("title"), (0, 0))
-        weather(s, self.art.place, self.now, W, H, 1, self.video.y)
+        self.backdrop(1, self.video.y)
         for name, x, y, size, mood in self.crowd:
-            s.blit(self.art.portrait(name, mood, size), (x, y + int(4 * math.sin(self.now * 1.5 + x))))
+            self.stand_out(self.art.portrait(name, mood, size), x, y + int(4 * math.sin(self.now * 1.5 + x)))
         if self.demo is None:
             self.demo = Demo(self)
         shown = self.demo.picture(self.now, self.video.size)
@@ -848,7 +1049,7 @@ class App:
 
     def draw_gallery(self):
         s = self.screen
-        s.fill("#0d1a18")
+        self.full.fill("#0d1a18")
         key = ("picture", self.picture)
         if key not in self.art.cache:
             im = self.pictures[self.picture]
@@ -866,12 +1067,11 @@ class App:
 
     def draw_title(self):
         s = self.screen
-        s.blit(self.art.view("title"), (0, 0))
-        weather(s, self.art.place, self.now, W, H, 1, 330)
+        self.backdrop(1, 330)
         bob = lambda i: int(3 * math.sin(int(self.now * 8) / 8 * 1.6 + i))
         for seat, x, size, y, mood in ((2, -20, 420, 546, "fierce"), (1, 742, 420, 546, "neutral"),
                                        (3, 990, 400, 566, "happy"), (0, 160, 400, 566, "fierce")):
-            s.blit(self.art.portrait(CAST[seat], mood, size), (x, y + bob(x)))
+            self.stand_out(self.art.portrait(CAST[seat], mood, size), x, y + bob(x), {0: -.8, 1: .8, 2: -1, 3: 1}[seat])
         self.put("SUMMER", (640, 118), 104, "center", big=True, color=GOLD, outline=7, slant=.22,
                  edge=INK, shadow=PINK)
         self.put("RIICHI", (640, 236), 128, "center", big=True, color=CREAM, outline=8, slant=.22,
@@ -889,11 +1089,13 @@ class App:
         self.draw_gallery_button()
 
     def draw_gallery_button(self):
-        self.button((22, 20, 210, 62), "GALLERY", self.open_gallery, "#c2453a", 25)
-        self.button((22, 92, 210, 62), "TILES", lambda: self.goto("tiles"), "#17666b", 25)
-        self.button((22, 164, 210, 62), "PLACES", lambda: self.goto("places"), "#2f7f56", 25)
-        self.button((1048, 20, 210, 62), "CHARACTERS", lambda: self.goto("wardrobe"), "#7d3fa0", 20)
-        self.button((1048, 92, 210, 62), "SETTINGS", lambda: self.goto("settings"), "#5b4030", 25)
+        with self.slid(-1):
+            self.button((22, 20, 210, 62), "GALLERY", self.open_gallery, "#c2453a", 25)
+            self.button((22, 92, 210, 62), "TILES", lambda: self.goto("tiles"), "#17666b", 25)
+            self.button((22, 164, 210, 62), "PLACES", lambda: self.goto("places"), "#2f7f56", 25)
+        with self.slid(1):
+            self.button((1048, 20, 210, 62), "CHARACTERS", lambda: self.goto("wardrobe"), "#7d3fa0", 20)
+            self.button((1048, 92, 210, 62), "SETTINGS", lambda: self.goto("settings"), "#5b4030", 25)
 
     # -------------------------------------------------------------- places
     def choose_place(self, name):
@@ -913,8 +1115,7 @@ class App:
 
     def draw_places(self):
         s = self.screen
-        s.blit(self.art.view("title"), (0, 0))
-        weather(s, self.art.place, self.now, W, H, 1, 300)
+        self.backdrop(1, 300)
         tall = H > 700
         self.put("PLACES TO PLAY", (640, 54 if tall else 30), 54 if tall else 36, "center", big=True, color=GOLD, outline=5, slant=.2)
         cols, cw, ch, top = (3, 392, 232, 104) if tall else (5, 246, 212, 62)
@@ -956,7 +1157,7 @@ class App:
 
     def draw_designs(self):
         s = self.screen
-        s.blit(self.art.view("title"), (0, 0))
+        self.backdrop()
         tall = H > 700
         pages = (len(DESIGNS) + 5) // 6
         self.put("TILE DESIGNS", (640, 60 if tall else 32), 54 if tall else 38, "center", big=True,
@@ -1002,7 +1203,7 @@ class App:
 
     def draw_wardrobe(self):
         s = self.screen
-        s.blit(self.art.view("title"), (0, 0))
+        self.backdrop()
         tall = H > 700
         name = CAST[self.person]
         outfit, number = self.art.wear[name]
@@ -1103,13 +1304,13 @@ class App:
         self.remember(tv=self.tv)
 
     def size_about(self):
-        return "The window keeps its 4:3 shape. F11 also switches full screen."
+        return "The game fills any shape, edge to edge. F11: full screen on or off."
 
     size_title = "RESOLUTION"
 
     def draw_settings(self):
         s = self.screen
-        s.blit(self.art.view("title"), (0, 0))
+        self.backdrop()
         tall = H > 700
         top = 150 if tall else 14
         slab(s, (150, top, 980, 566), (16, 44, 40, 240), GOLD, 30)
@@ -1198,8 +1399,7 @@ class App:
 
     def draw_music(self):
         s, m = self.screen, self.music
-        s.blit(self.art.view("title"), (0, 0))
-        weather(s, self.art.place, self.now, W, H, .8, 200)
+        self.backdrop(.8, 200)
         tall = H > 700
         top = 150 if tall else 8
         slab(s, (40, top, 1200, 576), (16, 44, 40, 240), GOLD, 30)
@@ -1326,7 +1526,7 @@ class App:
 
     def draw_sound(self):
         s = self.screen
-        s.blit(self.art.view("title"), (0, 0))
+        self.backdrop()
         top = 150 if H > 700 else 14
         slab(s, (110, top, 1060, 562), (16, 44, 40, 240), GOLD, 30)
         self.put("SOUND", (640, top + 44), 46, "center", big=True, color=GOLD, outline=5, slant=.2)
@@ -1380,14 +1580,14 @@ class App:
         if self.solid:
             self.draw_solid()
         else:
-            s.blit(self.art.view("table"), (0, 0))
+            self.full.blit(self.art.wide("table", self.full.get_size()), (0, 0))
             self.draw_centre()
             for seat in range(4):
                 self.draw_side(seat)
             for box in self.marks:
                 pygame.draw.rect(s, PINK, box.inflate(4, 4), 3, border_radius=5)
         self.marks = []
-        weather(s, self.art.place, self.now, W, H, .45)
+        self.air(.45)
         self.draw_cards()
         self.draw_hand()
         for seat, text, until in self.bubbles:
@@ -1431,8 +1631,9 @@ class App:
             self.layer_key = key
             if len(self.pictures3d) > 700:
                 self.pictures3d = {}
-            layer = self.layer or pygame.Surface((W, H))
-            layer.blit(art.view("table3d"), (0, 0))
+            whole = self.layer or pygame.Surface(self.full.get_size())
+            whole.blit(art.wide("table3d", self.full.get_size()), (0, 0))
+            layer = whole.subsurface((self.ox, self.oy, W, H))
             shade = pygame.Surface((W, H), pygame.SRCALPHA)
             bw, bh = self.board
             for shape in [table3d.Box(1, "flat", 0, 0, bw + 10, bh + 10, 18).shadow(cam)] + [b.shadow(cam) for b in still]:
@@ -1444,8 +1645,8 @@ class App:
                 if k not in self.pictures3d:
                     self.pictures3d[k] = table3d.picture(cam, art, b)
                 layer.blit(*self.pictures3d[k])
-            self.layer = layer
-        s.blit(self.layer, (0, 0))
+            self.layer = whole
+        self.full.blit(self.layer, (0, 0))
         g = self.game
         key = ("console", g.round_name, len(g.live), g.honba, g.sticks, g.turn, int(self.now * 4) % 2, not self.shows,
                tuple((p.score, bool(p.riichi)) for p in g.players))
@@ -1579,6 +1780,20 @@ class App:
 
     def draw_cards(self):
         """The panels either side of the table."""
+        for side in (-1, 1):
+            with self.slid(side):
+                self.draw_column(side)
+
+    def draw_column(self, side):
+        g, s = self.game, self.screen
+        if side < 0:
+            self.draw_dora()
+        for seat, x, y in ((3, 14, 196), (0, 14, 470)) if side < 0 else ((2, 1022, 20), (1, 1022, 262)):
+            self.draw_player(seat, x, y)
+        if side > 0:
+            self.draw_side_buttons()
+
+    def draw_dora(self):
         g, s = self.game, self.screen
         slab(s, (14, 20, 244, 156), (16, 44, 40, 225), GOLD)
         self.put("DORA INDICATORS", (40, 30), 16, color=GOLD)
@@ -1588,30 +1803,35 @@ class App:
         d = ", ".join(dict.fromkeys(tile_name(k) for k in g.dora))
         self.put("Bonus: " + d, (32, 116), 17)
         self.put(f"Round wind: {R.WIND_NAMES[g.round_wind - 27]}", (30, 142), 15, color="#cfe6bf")
-        for seat, x, y in ((3, 14, 196), (0, 14, 470), (2, 1022, 20), (1, 1022, 262)):
-            p = g.players[seat]
-            up = g.turn == seat
-            slab(s, (x, y, 244, 222), COLORS[seat], GOLD if up else CREAM, 18)
-            mood = self.moods.get(seat, "fierce" if p.riichi else "neutral")
-            face = pygame.Surface((244, 222), pygame.SRCALPHA)
-            if up:                      # sunburst behind the face
-                for i in range(9):
-                    a = i * math.tau / 9 + int(self.now * 6) / 40
-                    pygame.draw.polygon(face, GOLD, [
-                        (122, 90), (122 + 200 * math.cos(a), 90 + 200 * math.sin(a)),
-                        (122 + 200 * math.cos(a + .16), 90 + 200 * math.sin(a + .16))])
-            face.blit(self.art.portrait(CAST[seat], mood, 212), (34, 2))
-            for corner in ([(0, 0), (18, 0), (0, 222)], [(244, 0), (244, 222), (226, 222)]):
-                pygame.draw.polygon(face, (0, 0, 0, 0), corner)
-            s.blit(face, (x, y))
-            pygame.draw.polygon(s, INK, [(x + 5, y + 166), (x + 230, y + 166), (x + 226, y + 218), (x + 1, y + 218)])
-            pygame.draw.polygon(s, GOLD if up else CREAM, [(x + 18, y), (x + 244, y), (x + 226, y + 222), (x, y + 222)], 3)
-            self.put(NAMES[seat], (x + 16, y + 168), 20, big=True)
-            wind = R.WIND_NAMES[g.seat_wind(seat) - 27] + (" (dealer)" if seat == g.dealer else "")
-            self.put(wind, (x + 16, y + 195), 14, color=GOLD if seat == g.dealer else "#cfe6bf")
-            self.put(f"{p.score:,}", (x + 218, y + 180), 22, "midright", color=GOLD)
-            if p.riichi:
-                self.put("RIICHI!", (x + 126, y + 26), 26, "center", big=True, color=CREAM, outline=4, edge=RED, slant=.2)
+
+    def draw_player(self, seat, x, y):
+        g, s = self.game, self.screen
+        p = g.players[seat]
+        up = g.turn == seat
+        slab(s, (x, y, 244, 222), COLORS[seat], GOLD if up else CREAM, 18)
+        mood = self.moods.get(seat, "fierce" if p.riichi else "neutral")
+        face = pygame.Surface((244, 222), pygame.SRCALPHA)
+        if up:                      # sunburst behind the face
+            for i in range(9):
+                a = i * math.tau / 9 + int(self.now * 6) / 40
+                pygame.draw.polygon(face, GOLD, [
+                    (122, 90), (122 + 200 * math.cos(a), 90 + 200 * math.sin(a)),
+                    (122 + 200 * math.cos(a + .16), 90 + 200 * math.sin(a + .16))])
+        face.blit(self.art.portrait(CAST[seat], mood, 212), (34, 2))
+        for corner in ([(0, 0), (18, 0), (0, 222)], [(244, 0), (244, 222), (226, 222)]):
+            pygame.draw.polygon(face, (0, 0, 0, 0), corner)
+        s.blit(face, (x, y))
+        pygame.draw.polygon(s, INK, [(x + 5, y + 166), (x + 230, y + 166), (x + 226, y + 218), (x + 1, y + 218)])
+        pygame.draw.polygon(s, GOLD if up else CREAM, [(x + 18, y), (x + 244, y), (x + 226, y + 222), (x, y + 222)], 3)
+        self.put(NAMES[seat], (x + 16, y + 168), 20, big=True)
+        wind = R.WIND_NAMES[g.seat_wind(seat) - 27] + (" (dealer)" if seat == g.dealer else "")
+        self.put(wind, (x + 16, y + 195), 14, color=GOLD if seat == g.dealer else "#cfe6bf")
+        self.put(f"{p.score:,}", (x + 218, y + 180), 22, "midright", color=GOLD)
+        if p.riichi:
+            self.put("RIICHI!", (x + 126, y + 26), 26, "center", big=True, color=CREAM, outline=4, edge=RED, slant=.2)
+
+    def draw_side_buttons(self):
+        s = self.screen
         for i, (label, on, act) in enumerate((
                 ("Coach (H)", self.coach, self.toggle_coach),
                 ("Auto-pass calls (N)", self.no_calls, self.toggle_calls),
@@ -1750,28 +1970,31 @@ class App:
 
     def draw_cutin(self, show, t):
         s = self.screen
-        dark = pygame.Surface((W, H), pygame.SRCALPHA)
-        dark.fill((10, 30, 30, min(150, int(t * 900))))
-        s.blit(dark, (0, 0))
+        self.shade((10, 30, 30, min(150, int(t * 900))))
         frame = int(self.now * 12)      # animated on twos
         rnd = random.Random(frame)
-        band = pygame.Surface((W, 360), pygame.SRCALPHA)
+        wide = self.full.get_width()
+        k = wide / W                    # on a wide screen the eyes are bigger
+        high = int(360 * min(k, 1.34))
+        band = pygame.Surface((wide, high), pygame.SRCALPHA)
         base = pygame.Color(COLORS[show["seat"]])
         band.fill(base)
-        for _ in range(46):             # speed lines
-            y = rnd.randrange(360)
-            x, l, h = rnd.randrange(-200, W), rnd.randrange(200, 800), rnd.randrange(2, 12)
+        for _ in range(int(46 * k)):    # speed lines
+            y = rnd.randrange(high)
+            x, l, h = rnd.randrange(-200, wide), rnd.randrange(200, 800), rnd.randrange(2, 12)
             c = base.lerp("white", rnd.choice((.3, .55, .9))) if rnd.random() < .7 else base.lerp("black", .5)
             pygame.draw.polygon(band, c, [(x, y), (x + l, y + h / 2), (x, y + h)])
         jolt = rnd.randrange(-3, 4) if t < .5 else 0
-        band.blit(self.art.img[CAST[show["seat"]] + "_cut"], (int(40 - t * 30) + jolt, jolt))
-        for pts in ([(0, 0), (W, 0), (W, 2), (0, 62)], [(0, 360), (W, 360), (W, 298), (0, 358)]):
+        eyes = self.art.eyes(CAST[show["seat"]], wide)
+        band.blit(eyes, (int((40 - t * 30) * k) + jolt, jolt - int((eyes.get_height() - high) * .3)))
+        for pts in ([(0, 0), (wide, 0), (wide, 2), (0, 62)], [(0, high), (wide, high), (wide, high - 62), (0, high - 2)]):
             pygame.draw.polygon(band, (0, 0, 0, 0), pts)
-        pygame.draw.line(band, CREAM, (0, 62), (W, 2), 9)
-        pygame.draw.line(band, CREAM, (0, 356), (W, 296), 9)
+        pygame.draw.line(band, CREAM, (0, 62), (wide, 2), 9)
+        pygame.draw.line(band, CREAM, (0, high - 4), (wide, high - 64), 9)
         slide = max(0, 1 - t / .16)
         out = max(0, (t - show["length"] + .16) / .16)
-        s.blit(band, (int(W * slide * (1 if show["seat"] % 2 else -1) + W * out), self.cut_places()[0]))
+        self.full.blit(band, (int(wide * slide * (1 if show["seat"] % 2 else -1) + wide * out),
+                              self.oy + self.cut_places()[0] - (high - 360) // 2))
         if t > .22:
             _, (cx, cy), small = self.cut_places()
             zoom = 1 + 2.2 * max(0, 1 - (t - .22) / .13)
@@ -1782,21 +2005,30 @@ class App:
             s.blit(word, word.get_rect(center=(cx + j, cy + j)))
             self.put(show["text"].upper(), small, 40, "center", big=True, outline=5, slant=.2)
 
+    def episode_card(self, a, b, lines, reach):
+        """Dark on the left, the dealer's colour on the right.  a, b: where they meet, top and bottom."""
+        f, (fw, fh), ox = self.full, self.full.get_size(), self.ox
+        f.fill("#0d1a18")
+        col = pygame.Color(COLORS[self.game.dealer])
+        pygame.draw.polygon(f, col, [(ox + a, 0), (fw, 0), (fw, fh), (ox + b, fh)])
+        r = random.Random(int(self.now * 12))
+        for _ in range(lines):
+            y = r.randrange(fh)
+            pygame.draw.polygon(f, col.lerp("white", .4), [(fw, y), (r.randrange(ox + a, ox * 2 + reach), y + 3), (fw, y + 8)])
+
+    def episode_words(self, a, b):
+        """The dark half again, over anybody leaning out of theirs."""
+        f, fh, ox = self.full, self.full.get_height(), self.ox
+        pygame.draw.polygon(f, "#0d1a18", [(0, 0), (ox + a, 0), (ox + b, fh), (0, fh)])
+        pygame.draw.line(f, CREAM, (ox + a, 0), (ox + b, fh), 8)
+
     def draw_episode(self, show, t):
         s, g = self.screen, self.game
-        s.fill("#0d1a18")
         slide = max(0, 1 - t / .25) ** 2
-        name = CAST[g.dealer]
-        im = self.art.portrait(name, "fierce", 860)
-        pygame.draw.polygon(s, COLORS[g.dealer], [(760, 0), (W, 0), (W, H), (560, H)])
-        r = random.Random(int(self.now * 12))
-        for _ in range(16):
-            y = r.randrange(H)
-            pygame.draw.polygon(s, pygame.Color(COLORS[g.dealer]).lerp("white", .4),
-                                [(W, y), (r.randrange(760, 1100), y + 3), (W, y + 8)])
-        s.blit(im, (600 + int(500 * slide), 170))
-        pygame.draw.polygon(s, "#0d1a18", [(0, 0), (760, 0), (560, H), (0, H)])
-        pygame.draw.line(s, CREAM, (760, 0), (560, H), 8)
+        self.episode_card(760, 560, 16, 1100)
+        self.full.blit(self.art.portrait(CAST[g.dealer], "fierce", 860),
+                       (self.ox + 600 + int(500 * slide) + self.ox // 2, 170 + 2 * self.oy))
+        self.episode_words(760, 560)
         self.put(f"第{self.episode}話", (70, 170), 86, big=True, color=CREAM, outline=4, edge=RED)
         self.put(f"EPISODE {self.episode}", (76, 300), 30, big=True, color=GOLD)
         y = 400
@@ -1819,9 +2051,7 @@ class App:
     # -------------------------------------------------------------- results
     def draw_result(self):
         s, res = self.screen, self.req.result
-        layer = pygame.Surface((W, H), pygame.SRCALPHA)
-        layer.fill((10, 30, 30, 175))
-        s.blit(layer, (0, 0))
+        self.shade((10, 30, 30, 175))
         if res["type"] != "win":
             slab(s, (240, 210, 800, 470), "#1d4a40", GOLD, 40)
             head = "Hand aborted" if res["type"] == "abort" else "The wall runs out"
@@ -1917,14 +2147,14 @@ class App:
 
     def draw_final(self):
         s, g = self.screen, self.game
-        s.blit(self.art.view("title"), (0, 0))
+        self.backdrop()
         order = g.ranking()
         for place in (2, 3, 1, 0):
             seat = order[place]
             size = (560, 440, 400, 300)[place]
             x = (407, 30, 820, 1040)[place]
             mood = "happy" if place == 0 else "neutral"
-            s.blit(self.art.portrait(CAST[seat], mood, size), (x, H - size))
+            self.stand_out(self.art.portrait(CAST[seat], mood, size), x, H - size)
         self.put("YOU WIN!" if order[0] == 0 else f"{NAMES[order[0]]} wins!".upper(), (640, 110), 92, "center",
                  big=True, color=GOLD, outline=7, slant=.2, shadow=PINK)
         self.put("おわり  THE END", (640, 200), 30, "center", big=True, outline=4)
@@ -1941,7 +2171,7 @@ class App:
     # ----------------------------------------------------------------- help
     def draw_help(self):
         s = self.screen
-        s.blit(self.art.view("title"), (0, 0))
+        self.backdrop()
         slab(s, (30, 30, 1220, 900), (16, 44, 40, 240), PINK, 30)
         if self.page == 0:
             self.put("HOW TO PLAY", (80, 50), 40, big=True, color=GOLD, slant=.15)
@@ -1987,6 +2217,211 @@ class App:
         self.button((700, 862, 300, 52), "YAKU LIST" if other else "HOW TO PLAY",
                     lambda: setattr(self, "page", other), "#7d3fa0", 22)
         self.button((1020, 862, 180, 52), "BACK", lambda: self.goto(self.back_to), RED, 22)
+
+    # ---------------------------------------------------------- controllers
+    PAD_HELP = "Controller ready:  A choose   B back   X riichi   Y yaku   START menu"
+
+    def use_pads(self):
+        pressed = self.pads.poll(self.now)
+        if self.pads.fresh:
+            self.pads.fresh = False
+            self.tip = self.PAD_HELP, self.now
+        for name in pressed:
+            self.pad(name)
+
+    def touched(self, pos=None):
+        """The mouse or a finger was used: the highlight goes away."""
+        if self.pad_on:
+            self.pad_on = False
+            self.show_pointer(True)
+        if pos:
+            self.mouse = pos
+
+    def show_pointer(self, on):
+        pygame.mouse.set_visible(on)
+
+    def pad(self, name):
+        """One press on a controller."""
+        if not self.pad_on:
+            self.pad_on, self.focus_at = True, None
+            self.show_pointer(False)
+            self.find_focus()
+            if name in pads.WAYS and self.scene not in ("splash", "cover"):
+                return                  # the first push only shows where you are
+        if self.scene in ("splash", "cover"):
+            if name in ("a", "b", "x", "y", "start"):
+                self.mouse_down((0, 0))
+        elif self.scene == "game" and self.shows:
+            if name in ("a", "b", "x", "start"):
+                self.mouse_down((0, 0))
+        elif name in pads.WAYS:
+            self.move_focus(name)
+        elif name == "a":
+            self.press_focus()
+        elif name == "b":
+            self.pad_back()
+        elif name in ("lb", "rb"):
+            self.pad_page(1 if name == "rb" else -1)
+        elif self.scene == "game":
+            if name == "x" and self.my_go() and self.req.type == "turn" and self.req.options["riichi"]:
+                self.sounds.play("blip")
+                self.toggle_riichi()
+            elif name == "y":
+                self.goto("help")
+                self.page = 1
+            elif name == "start":
+                self.open_menu()
+            elif name == "select":
+                self.toggle_coach()
+        elif name in ("start", "y"):
+            self.pad_back()
+
+    def open_menu(self):
+        self.goto("settings")
+
+    def pad_back(self):
+        if self.scene == "game":
+            if self.my_go() and self.req.type == "call":
+                self.answer(("pass",))
+            elif self.riichi_mode:
+                self.toggle_riichi()
+        elif self.scene == "gallery":
+            self.goto("title")
+        elif self.scene in ("sound", "music"):
+            self.scene = "settings"
+        elif self.scene != "title":
+            self.scene = self.back_to
+
+    def pad_page(self, way):
+        """The shoulder buttons."""
+        if self.scene == "gallery":
+            self.turn_page(way)
+        elif self.scene == "tiles":
+            self.tile_page = (self.tile_page + way) % ((len(DESIGNS) + 5) // 6)
+        elif self.scene == "music":
+            self.song_page = max(0, min((len(self.music.songs()) - 1) // 8, self.song_page + way))
+        elif self.scene == "wardrobe":
+            self.change_person(way)
+        elif self.scene == "help":
+            self.turn_help(way)
+        elif self.scene == "game":
+            self.next_song() if way > 0 else self.toggle_calls()
+
+    def turn_help(self, way):
+        self.page = 1 - self.page
+
+    def targets(self):
+        """Everything the highlight can be on."""
+        spots = [r for r, _ in self.buttons]
+        if self.scene in ("settings", "music") and self.slider:
+            spots.append(self.slider)
+        if self.scene == "game" and not self.shows and self.my_go() and self.req.type == "turn":
+            legal = self.req.options["riichi" if self.riichi_mode else "discard"]
+            spots += [r for t, r in self.hand_layout() if t in legal]
+        return spots
+
+    def first_spot(self):
+        """Where the highlight starts on this screen."""
+        if self.scene == "game":
+            if self.my_go() and self.req.type == "turn":
+                if "TSUMO" in self.named:
+                    return self.named["TSUMO"]
+                legal = self.req.options["riichi" if self.riichi_mode else "discard"]
+                tiles = [(t, r) for t, r in self.hand_layout() if t in legal]
+                drawn = self.game.players[0].drawn
+                return next((r for t, r in tiles if t == drawn), tiles[-1][1] if tiles else None)
+            for label in ("RON", "PASS", "NEXT EPISODE", "NEXT WINNER", "NEXT WIN", "NEXT", "PLAY AGAIN", "AGAIN"):
+                if label in self.named:
+                    return self.named[label]
+            return None
+        return next((self.named[n] for n in ("SHORT GAME", "RESUME", "DONE", "BACK") if n in self.named), None)
+
+    def find_focus(self):
+        """Keeps the highlight on something that can be pressed."""
+        if not self.pad_on or self.scene in ("splash", "cover"):
+            return
+        spots = self.targets()
+        if self.scene == "game":
+            at = "game", id(self.req), bool(self.shows), self.riichi_mode, self.win_page
+            idle = self.shows or not self.my_go() and self.req.type not in ("hand_over", "game_over")
+        else:
+            at, idle = (self.scene,), False
+        if at != self.focus_at:
+            self.focus_at = at
+            spot = None if idle else self.first_spot()
+            if spot:
+                self.mouse = spot.center
+                return
+        if any(r.collidepoint(self.mouse) for r in spots):
+            return
+        if idle or not spots:
+            self.mouse = -1, -1
+        else:
+            x, y = self.mouse
+            self.mouse = min(spots, key=lambda r: abs(r.centerx - x) + abs(r.centery - y)).center
+
+    def focus(self):
+        """The thing the highlight is on."""
+        return next((r for r in reversed(self.targets()) if r.collidepoint(self.mouse)), None)
+
+    def move_focus(self, way):
+        now, spots = self.focus(), self.targets()
+        if now is None:
+            spot = self.first_spot() or (spots[0] if spots else None)
+            if spot:
+                self.mouse = spot.center
+            return
+        if now is self.slider and way in ("left", "right"):
+            step = .05 if way == "right" else -.05
+            if self.slider_for == "music":
+                self.set_music_volume(self.music.volume + step)
+            else:
+                self.set_volume(self.sounds.volume + step)
+            self.remember(volume=self.sounds.volume, music_volume=self.music.volume)
+            return
+        along = 0 if way in ("left", "right") else 1
+        sign = 1 if way in ("right", "down") else -1
+        best = None
+        for r in spots:
+            gap = (r.center[along] - now.center[along]) * sign
+            if gap < 8 or r is now:
+                continue
+            # how far apart they are sideways, where they don't already line up
+            lo, hi = (now.top, now.bottom) if along == 0 else (now.left, now.right)
+            a, b = (r.top, r.bottom) if along == 0 else (r.left, r.right)
+            aside = max(0, a - hi, lo - b)
+            off = abs(r.center[1 - along] - now.center[1 - along])
+            score = gap + aside * 4 + off * .3
+            if best is None or score < best[0]:
+                best = score, r
+        if best:
+            self.mouse = best[1].center
+            self.sounds.play("blip")
+
+    def press_focus(self):
+        spot = self.focus()
+        if spot is not None and spot is not self.slider:
+            self.mouse_down(self.mouse)
+
+    def draw_focus(self):
+        """The highlight, and the words that appear when a controller is plugged in."""
+        if self.pad_on:
+            self.find_focus()
+            spot = self.focus()
+            if spot is not None:
+                r = spot.move(self.ox, self.oy).inflate(14, 14)
+                if self.scene == "game" and any(spot == q for _, q in self.hand_layout()):
+                    r = r.move(0, -self.lift)
+                wave = .5 + .5 * math.sin(self.now * 7)
+                pygame.draw.rect(self.full, INK, r.inflate(4, 4), 9, border_radius=14)
+                pygame.draw.rect(self.full, pygame.Color(CYAN).lerp("white", wave), r, 5, border_radius=12)
+        if self.tip and 0 <= self.now - self.tip[1] < 5 and self.scene != "splash":
+            w = self.art.font(19).size(self.tip[0])[0] + 56
+            r = pygame.Rect(640 - w // 2, H - 56, w, 44)
+            slab(self.screen, r, "#17322c", CYAN, 10)
+            self.put(self.tip[0], r.center, 19, "center")
+
+    lift = 14                           # a tile rises this much under the pointer
 
     # ---------------------------------------------------------------- input
     def toggle_coach(self):
@@ -2045,8 +2480,7 @@ class App:
 
     def key(self, k):
         if k == pygame.K_F11:
-            self.remember(size="auto" if self.current_size() == "full" else "full")
-            self.apply_size()
+            self.choose_size("auto" if self.fills(self.current_size()) else "full")
         elif k == pygame.K_t:
             self.toggle_tv()
         elif k == pygame.K_m:           # quiet: effects and music together
@@ -2057,6 +2491,10 @@ class App:
             self.next_song()
         elif self.scene in ("cover", "splash"):
             self.mouse_down((0, 0))
+        elif k in ARROWS and self.scene != "gallery":   # arrow keys work like a controller
+            self.pad(ARROWS[k])
+        elif k == pygame.K_RETURN and self.pad_on and self.scene != "gallery":
+            self.pad("a")
         elif self.scene == "gallery":
             if k in (pygame.K_LEFT, pygame.K_RIGHT):
                 self.turn_page(1 if k == pygame.K_RIGHT else -1)
@@ -2091,29 +2529,49 @@ class App:
                     self.answer(("pass",))
 
     def window_size(self):
-        # an OpenGL window's surface keeps its first size, so ask the window itself
-        return pygame.display.get_window_size() if self.upscaler else self.window.get_size()
+        return pygame.display.get_window_size() if self.win else self.window.get_size()
 
     def viewport(self):
+        """The part of the window the picture covers: all of it, unless it's a very odd shape."""
         ww, wh = self.window_size()
-        k = min(ww / W, wh / H)
-        w, h = int(W * k), int(H * k)
+        fw, fh = self.full.get_size()
+        k = min(ww / fw, wh / fh)
+        w, h = round(fw * k), round(fh * k)
+        w, h = ww if abs(ww - w) < 5 else w, wh if abs(wh - h) < 5 else h
         return pygame.Rect((ww - w) // 2, (wh - h) // 2, w, h)
 
     def to_game(self, pos):
         v = self.viewport()
-        return ((pos[0] - v.x) * W / max(1, v.w), (pos[1] - v.y) * H / max(1, v.h))
+        fw, fh = self.full.get_size()
+        return (pos[0] - v.x) * fw / max(1, v.w) - self.ox, (pos[1] - v.y) * fh / max(1, v.h) - self.oy
+
+    def present(self):
+        """Puts the finished picture in the window."""
+        v = self.viewport()
+        if self.upscaler:
+            self.upscaler.show(self.full, self.window_size(), v, int(self.now * 12) % 997 if self.tv else -1)
+        elif v.size == self.full.get_size():
+            self.window.blit(self.full, v)
+        else:
+            self.window.fill("black")
+            self.window.blit(pygame.transform.smoothscale(self.full, v.size), v)
+        pygame.display.flip()
 
     def run(self):
         while self.running:
             self.now += min(.1, self.clock.tick(40) / 1000)
-            self.mouse = self.to_game(pygame.mouse.get_pos())
+            self.fit()
+            if not self.pad_on:
+                self.mouse = self.to_game(pygame.mouse.get_pos())
             for e in pygame.event.get():
                 if e.type == pygame.QUIT:
                     self.running = False
                 elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+                    self.touched(self.to_game(e.pos))
                     self.mouse_down(self.to_game(e.pos))
                 elif e.type == pygame.MOUSEMOTION:
+                    if max(map(abs, e.rel)) > 1:
+                        self.touched(self.to_game(e.pos))
                     self.mouse_move(self.to_game(e.pos))
                 elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
                     self.mouse_up()
@@ -2122,17 +2580,10 @@ class App:
                 elif e.type == pygame.DROPFILE:
                     self.music_do(self.music.dropped, e.file, self.now)
                     self.show_current_song()
+            self.use_pads()
             self.update()
             self.draw()
-            v = self.viewport()
-            if self.upscaler:
-                self.upscaler.show(self.screen, self.window_size(), v, int(self.now * 12) % 997 if self.tv else -1)
-            elif v.size == (W, H):
-                self.window.blit(self.screen, v)
-            else:
-                self.window.fill("black")
-                self.window.blit(pygame.transform.smoothscale(self.screen, v.size), v)
-            pygame.display.flip()
+            self.present()
         pygame.quit()
 
 
@@ -2183,7 +2634,7 @@ class Demo:
             self.frame(now - self.start, step)
         finally:
             seat_people(seats)
-        self.shown = pygame.transform.smoothscale(self.play.screen, size)
+        self.shown = pygame.transform.smoothscale(self.play.full, size)
         return self.shown
 
     def begin(self):
@@ -2194,8 +2645,10 @@ class Demo:
         d.settings, d.sounds, d.music, d.art = {}, Quiet(), Quiet(), copy.copy(app.art)
         d.remember = lambda **k: None
         d.art.wear = checked(None)
-        d.screen = pygame.Surface((W, H)) if self.shown is None else self.canvas
+        d.full = d.screen = pygame.Surface((W, H)) if self.shown is None else self.canvas
         self.canvas = d.screen
+        d.ox = d.oy = d.slack = 0       # the preview keeps to the stage
+        d.pad_on, d.tip = False, None
         d.mouse, d.tv, d.coach, d.solid, d.demo = (-1, -1), False, False, True, None
         d.layer = d.layer_key = d.flying = None
         d.rivers, d.marks, d.buttons, d.pictures3d, d.testing = set(), [], [], {}, []

@@ -126,12 +126,25 @@ class Surface:
         self.cv = canvas or J.canvas(self.w, self.h, bool(flags & SRCALPHA), self.q)
         self._cx = None
         self.alpha = 1
+        self.root, self.at, self.now_at = self, (0, 0), (0, 0)
 
     @property
     def cx(self):
-        if self._cx is None:
-            self._cx = J.context(self.cv, self.q)
-        return self._cx
+        root = self.root
+        if root._cx is None:
+            root._cx = J.context(root.cv, root.q)
+        if root.now_at != self.at:      # parts of a picture share its canvas, each with its own corner
+            J.corner(root._cx, root.q, *self.at)
+            root.now_at = self.at
+        return root._cx
+
+    def subsurface(self, area):
+        """A part of this picture.  Unlike pygame's, it doesn't cut off what hangs over the edge."""
+        part = object.__new__(Surface)
+        x, y, part.w, part.h = Rect(area)
+        part.q, part.cv, part.alpha, part._cx = self.q, self.cv, 1, None
+        part.root, part.at, part.now_at = self.root, (self.at[0] + x, self.at[1] + y), None
+        return part
 
     def convert(self):
         return self
@@ -211,6 +224,12 @@ def _blocky(s, size):
     return out
 
 
+def _flip(s, x, y):
+    out = Surface((s.w, s.h), SRCALPHA)
+    J.flipped(out.cx, s.cv, s.w, s.h, bool(x), bool(y))
+    return out
+
+
 def _rotate(s, angle):
     a = angle % 360
     out = Surface((s.h, s.w) if a in (90, 270) else (s.w, s.h), SRCALPHA)
@@ -223,6 +242,14 @@ def warp(dst, src, top, bottom, far, near):
     J.warp(dst.cx, src.cv, *top, *bottom, far, near, dst.q)
 
 
+def window_shape():
+    """Width, height, and how much to keep clear at each end for a camera hole."""
+    return tuple(J.shape().to_py())
+
+
+set_stage = J.stage
+pad_state = J.padState
+K_UP, K_DOWN, K_LEFT, K_RIGHT = 1, 2, 3, 4      # keys come in as controller buttons here
 set_upscale, upscaling, upscale_failed = J.upscale, J.upscaling, J.upscaleFailed
 
 
@@ -277,7 +304,7 @@ def _screen(size):
 nothing = lambda *a, **k: None
 _module("storage", load=J.load, save=J.save)
 _module("draw", rect=_rect, polygon=_polygon, circle=_circle, line=_line)
-_module("transform", smoothscale=_scale, scale=_blocky, rotate=_rotate)
+_module("transform", smoothscale=_scale, scale=_blocky, rotate=_rotate, flip=_flip)
 _module("font", Font=Font)
 _module("image", load=lambda path: Surface(J.size(path).to_py(), canvas=J.image(path)))
 class songs:

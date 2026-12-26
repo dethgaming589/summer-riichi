@@ -37,6 +37,7 @@ class PhoneApp(App):
         super().__init__(*args, **kw)
         for name in ("cover", "title", "table", "table3d", "tv"):
             self.art.img[name] = self.art.img[name + "_phone"]
+        self.art.img["table3d"] = self.art.keep_top("garden", self.art.img["table3d"])
         self.art.phone, self.art.views = True, {}
         self.picked = None              # tap once to lift a tile, again to discard
 
@@ -47,12 +48,11 @@ class PhoneApp(App):
     # -------------------------------------------------------------- scenes
     def draw_title(self):
         s = self.screen
-        s.blit(self.art.view("title"), (0, 0))
-        main.weather(s, self.art.place, self.now, W, H, .7, 220)
+        self.backdrop(.7, 220)
         bob = lambda i: int(3 * math.sin(int(self.now * 8) / 8 * 1.6 + i))
         for seat, x, size, mood in ((2, -30, 400, "fierce"), (0, 150, 380, "fierce"),
                                     (1, 775, 400, "neutral"), (3, 985, 380, "happy")):
-            s.blit(self.art.portrait(CAST[seat], mood, size), (x, H - size + 14 + bob(x)))
+            self.stand_out(self.art.portrait(CAST[seat], mood, size), x, H - size + 14 + bob(x), {0: -.8, 1: .8, 2: -1, 3: 1}[seat])
         self.put("SUMMER", (640, 66), 78, "center", big=True, color=GOLD, outline=6, slant=.22, edge=INK, shadow=PINK)
         self.put("RIICHI", (640, 158), 98, "center", big=True, color=CREAM, outline=7, slant=.22,
                  edge="#a01848", shadow=INK)
@@ -131,7 +131,15 @@ class PhoneApp(App):
                 x -= tw + 1
             x -= 5
 
-    def draw_cards(self):
+    def draw_column(self, side):
+        if side < 0:
+            self.draw_dora()
+        for seat, x, y in ((3, 6, 106), (0, 6, 214)) if side < 0 else ((2, 1018, 6), (1, 1018, 114)):
+            self.draw_player(seat, x, y)
+        if side > 0:
+            self.draw_side_buttons()
+
+    def draw_dora(self):
         g, s = self.game, self.screen
         slab(s, (6, 6, 256, 92), (16, 44, 40, 225), GOLD)
         self.put("DORA", (30, 10), 16, color=GOLD)
@@ -141,31 +149,36 @@ class PhoneApp(App):
         for i, k in enumerate(dict.fromkeys(g.dora)):
             if i < 2:                   # the actual bonus tiles
                 s.blit(self.art.tile(k * 4 + 1, 36, 0, True), (206 - i * 18, 26))
-        for seat, x, y in ((3, 6, 106), (0, 6, 214), (2, 1018, 6), (1, 1018, 114)):
-            p = g.players[seat]
-            up = g.turn == seat
-            card = pygame.Surface((256, 100), pygame.SRCALPHA)
-            card.fill(COLORS[seat])
-            if up:
-                for i in range(9):
-                    a = i * math.tau / 9 + int(self.now * 6) / 40
-                    pygame.draw.polygon(card, GOLD, [
-                        (62, 50), (62 + 200 * math.cos(a), 50 + 200 * math.sin(a)),
-                        (62 + 200 * math.cos(a + .16), 50 + 200 * math.sin(a + .16))])
-            mood = self.moods.get(seat, "fierce" if p.riichi else "neutral")
-            card.blit(self.art.portrait(CAST[seat], mood, 134), (8, -4))
-            pygame.draw.polygon(card, INK, [(126, 0), (256, 0), (256, 100), (112, 100)])
-            for corner in ([(0, 0), (12, 0), (0, 100)], [(256, 0), (256, 100), (244, 100)]):
-                pygame.draw.polygon(card, (0, 0, 0, 0), corner)
-            s.blit(card, (x, y))
-            pygame.draw.polygon(s, GOLD if up else CREAM,
-                                [(x + 12, y), (x + 256, y), (x + 244, y + 100), (x, y + 100)], 3)
-            self.put(NAMES[seat], (x + 134, y + 8), 21, big=True)
-            wind = "Dealer" if seat == g.dealer else R.WIND_NAMES[g.seat_wind(seat) - 27]
-            self.put(wind, (x + 134, y + 38), 17, color=GOLD if seat == g.dealer else "#cfe6bf")
-            self.put(f"{p.score:,}", (x + 130, y + 62), 25, color=GOLD)
-            if p.riichi:
-                self.put("RIICHI!", (x + 62, y + 84), 20, "center", big=True, outline=3, edge=RED, slant=.2)
+
+    def draw_player(self, seat, x, y):
+        g, s = self.game, self.screen
+        p = g.players[seat]
+        up = g.turn == seat
+        card = pygame.Surface((256, 100), pygame.SRCALPHA)
+        card.fill(COLORS[seat])
+        if up:
+            for i in range(9):
+                a = i * math.tau / 9 + int(self.now * 6) / 40
+                pygame.draw.polygon(card, GOLD, [
+                    (62, 50), (62 + 200 * math.cos(a), 50 + 200 * math.sin(a)),
+                    (62 + 200 * math.cos(a + .16), 50 + 200 * math.sin(a + .16))])
+        mood = self.moods.get(seat, "fierce" if p.riichi else "neutral")
+        card.blit(self.art.portrait(CAST[seat], mood, 134), (8, -4))
+        pygame.draw.polygon(card, INK, [(126, 0), (256, 0), (256, 100), (112, 100)])
+        for corner in ([(0, 0), (12, 0), (0, 100)], [(256, 0), (256, 100), (244, 100)]):
+            pygame.draw.polygon(card, (0, 0, 0, 0), corner)
+        s.blit(card, (x, y))
+        pygame.draw.polygon(s, GOLD if up else CREAM,
+                            [(x + 12, y), (x + 256, y), (x + 244, y + 100), (x, y + 100)], 3)
+        self.put(NAMES[seat], (x + 134, y + 8), 21, big=True)
+        wind = "Dealer" if seat == g.dealer else R.WIND_NAMES[g.seat_wind(seat) - 27]
+        self.put(wind, (x + 134, y + 38), 17, color=GOLD if seat == g.dealer else "#cfe6bf")
+        self.put(f"{p.score:,}", (x + 130, y + 62), 25, color=GOLD)
+        if p.riichi:
+            self.put("RIICHI!", (x + 62, y + 84), 20, "center", big=True, outline=3, edge=RED, slant=.2)
+
+    def draw_side_buttons(self):
+        s = self.screen
         for i, (label, on, act) in enumerate((
                 ("Coach", self.coach, self.toggle_coach), ("No calls", self.no_calls, self.toggle_calls),
                 ("Yaku", None, self.show_yaku), ("Menu", None, lambda: self.goto("pause")))):
@@ -184,8 +197,8 @@ class PhoneApp(App):
         if self.scene != "pause":
             super().draw()
             return
-        self.buttons = []
-        self.screen.blit(self.art.view("title"), (0, 0))
+        self.buttons, self.named = [], {}
+        self.backdrop()
         self.put("PAUSED", (640, 90), 70, "center", big=True, color=GOLD, outline=6, slant=.2)
         for i, (label, act) in enumerate((
                 ("RESUME", lambda: self.goto("game")), ("CHARACTERS", lambda: self.goto("wardrobe")),
@@ -193,9 +206,10 @@ class PhoneApp(App):
                 ("SETTINGS", lambda: self.goto("settings")), ("QUIT TO TITLE", lambda: self.goto("title")))):
             x, y = 240 + i % 2 * 410, 180 + i // 2 * 124
             self.button((x, y, 390, 100), label, act, (RED, "#7d3fa0", "#17666b", "#2f7f56", "#c2453a", "#5b4030")[i], 32)
+        self.draw_focus()
 
     # the phone always fills the screen, so resolution here means sharpness
-    QUALITY = [("LOW", .6), ("NORMAL", 1), ("HIGH", 1.5), ("ULTRA", 2)]
+    QUALITY = [("LOW", .6), ("NORMAL", 1), ("HIGH", 1.5), ("FULL HD", 1080 / 592), ("ULTRA", 2.4)]
     size_title = "RESOLUTION"
 
     def quality(self):
@@ -205,25 +219,40 @@ class PhoneApp(App):
     def apply_size(self):
         if hasattr(pygame, "set_sharpness"):    # only in the Android app
             pygame.set_sharpness(self.QUALITY[self.quality()][1])
-            if hasattr(self, "art"):
-                self.art.cache.clear()
             pygame.set_upscale(self.upscale_kind())
-            self.window = pygame.display.set_mode((W, H))
-            self.screen = pygame.Surface((W, H))
+            self.fitted = None
+            if self.art:                # everything kept from before has the old sharpness
+                self.art.cache.clear()
+                self.art.wides.clear()
+                self.pictures3d = {}
+                self.demo = None
+            self.fit()
         else:
             super().apply_size()
+
+    def window_shape(self):
+        return pygame.window_shape() if hasattr(pygame, "window_shape") else super().window_shape()
+
+    def new_picture(self):
+        if hasattr(pygame, "window_shape"):
+            self.window = pygame.display.set_mode((W + 2 * self.ox, H + 2 * self.oy))
+            pygame.set_stage(W + 2 * self.ox, H + 2 * self.oy, self.ox, self.oy)
+        super().new_picture()
 
     def change_size(self, step):
-        self.remember(quality=(self.quality() + step) % len(self.QUALITY))
-        self.apply_size()
+        if hasattr(pygame, "set_sharpness"):
+            self.remember(quality=(self.quality() + step) % len(self.QUALITY))
+            self.apply_size()
+        else:
+            super().change_size(step)
 
     def change_upscale(self, step):
-        kinds = list(upscale.NAMES)
-        self.remember(upscale=kinds[(kinds.index(self.upscale_kind()) + step) % len(kinds)])
         if hasattr(pygame, "set_upscale"):
+            kinds = list(upscale.NAMES)
+            self.remember(upscale=kinds[(kinds.index(self.upscale_kind()) + step) % len(kinds)])
             pygame.set_upscale(self.upscale_kind())
         else:
-            super().apply_size()
+            super().change_upscale(step)
 
     def card_draws_tv(self):
         return pygame.upscaling() if hasattr(pygame, "upscaling") else super().card_draws_tv()
@@ -235,7 +264,8 @@ class PhoneApp(App):
 
     def size_name(self):
         name, k = self.QUALITY[self.quality()]
-        return f"{name}  {round(W * k)} x {round(H * k)}"
+        fw, fh = self.full.get_size()
+        return f"{name}  {round(fw * k)} x {round(fh * k)}"
 
     def size_about(self):
         return "Higher is sharper. Choose Low if the game feels slow."
@@ -353,17 +383,11 @@ class PhoneApp(App):
 
     def draw_episode(self, show, t):
         s, g = self.screen, self.game
-        s.fill("#0d1a18")
         slide = max(0, 1 - t / .25) ** 2
-        col = pygame.Color(COLORS[g.dealer])
-        pygame.draw.polygon(s, col, [(780, 0), (W, 0), (W, H), (640, H)])
-        r = random.Random(int(self.now * 12))
-        for _ in range(12):
-            y = r.randrange(H)
-            pygame.draw.polygon(s, col.lerp("white", .4), [(W, y), (r.randrange(800, 1100), y + 3), (W, y + 8)])
-        s.blit(self.art.portrait(CAST[g.dealer], "fierce", 620), (715 + int(500 * slide), 20))
-        pygame.draw.polygon(s, "#0d1a18", [(0, 0), (780, 0), (640, H), (0, H)])
-        pygame.draw.line(s, CREAM, (780, 0), (640, H), 8)
+        self.episode_card(780, 640, 12, 1100)
+        self.full.blit(self.art.portrait(CAST[g.dealer], "fierce", 620),
+                       (self.ox + 715 + int(500 * slide) + self.ox // 2, 20 + 2 * self.oy))
+        self.episode_words(780, 640)
         self.put(f"第{self.episode}話", (60, 50), 76, big=True, color=CREAM, outline=4, edge=RED)
         self.put(f"EPISODE {self.episode}", (66, 164), 30, big=True, color=GOLD)
         y = 230
@@ -376,9 +400,7 @@ class PhoneApp(App):
     # -------------------------------------------------------------- results
     def draw_result(self):
         s, res = self.screen, self.req.result
-        layer = pygame.Surface((W, H), pygame.SRCALPHA)
-        layer.fill((10, 30, 30, 175))
-        s.blit(layer, (0, 0))
+        self.shade((10, 30, 30, 175))
         if res["type"] != "win":
             slab(s, (230, 60, 820, 470), "#1d4a40", GOLD, 40)
             head = "Hand aborted" if res["type"] == "abort" else "The wall runs out"
@@ -456,12 +478,12 @@ class PhoneApp(App):
 
     def draw_final(self):
         s, g = self.screen, self.game
-        s.blit(self.art.view("title"), (0, 0))
+        self.backdrop()
         order = g.ranking()
         for place in (3, 2, 1, 0):
             size = (430, 330, 330, 290)[place]
             x = (-20, 235, 830, 1025)[place]
-            s.blit(self.art.portrait(CAST[order[place]], "happy" if place == 0 else "neutral", size), (x, H - size))
+            self.stand_out(self.art.portrait(CAST[order[place]], "happy" if place == 0 else "neutral", size), x, H - size)
         self.put("YOU WIN!" if order[0] == 0 else f"{NAMES[order[0]]} wins!".upper(), (640, 62), 76, "center",
                  big=True, color=GOLD, outline=7, slant=.2, shadow=PINK)
         slab(s, (360, 124, 560, 240), (16, 44, 40, 235), GOLD, 24)
@@ -493,7 +515,7 @@ class PhoneApp(App):
 
     def draw_help(self):
         s = self.screen
-        s.blit(self.art.view("title"), (0, 0))
+        self.backdrop()
         slab(s, (10, 8, 1260, 576), (16, 44, 40, 242), PINK, 24)
         items = list(YAKU.items())
         pages = [0, 10] + [1 + i for i in range((len(items) + 9) // 10)]
@@ -528,6 +550,32 @@ class PhoneApp(App):
         if at + 1 < len(pages):
             self.button((780, 496, 200, 76), "MORE", go(pages[at + 1]), "#7d3fa0", 28)
         self.button((1000, 496, 220, 76), "BACK", lambda: self.goto(self.back_to), RED, 28)
+
+    # ---------------------------------------------------------- controllers
+    lift = 0
+
+    def show_pointer(self, on):
+        pass
+
+    def open_menu(self):
+        self.goto("pause")
+
+    def press_focus(self):
+        spot = self.focus()
+        for t, r in self.hand_layout() if self.scene == "game" and self.my_go() else ():
+            if spot == r:
+                self.picked = t         # one press is enough with a controller
+        super().press_focus()
+
+    def turn_help(self, way):
+        pages = [0, 10] + [1 + i for i in range((len(YAKU) + 9) // 10)]
+        self.page = pages[max(0, min(len(pages) - 1, pages.index(self.page) + way))]
+
+    def pad_back(self):
+        if self.scene == "pause":
+            self.goto("game")
+        else:
+            super().pad_back()
 
     # ---------------------------------------------------------------- input
     def mouse_down(self, pos):

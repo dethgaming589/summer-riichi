@@ -40,7 +40,9 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 - 16 tile designs, including big easy-to-read numbers
 - A wardrobe: 20 outfits in 12 colours for every character
 - 23 original lofi tracks, plus a player for your own songs
-- Volume, resolution and full screen settings, up to 2880 x 2160
+- Fills any screen from edge to edge: widescreen, ultrawide, tablets and phones, with no black bars
+- Plays with a game controller, mouse, keyboard or touch
+- Volume, resolution (1920 x 1080 and up to 4K) and full screen settings
 - AMD FSR 1 and NVIDIA Image Scaling for sharp big screens. Both run on AMD, Intel and NVIDIA graphics
 - Speaker, 3D headphone and 5.1 surround sound, with a choice of output device
 - Works offline on Linux, Windows and Android
@@ -72,7 +74,7 @@ pip install pygame-ce moderngl
 python main.py
 ```
 
-`./run.sh` does the same with its own private copy of both. `moderngl` is only for upscaling; the game runs without it. Needs Python 3.9 or newer.
+`./run.sh` does the same with its own private copy of both. `moderngl` lets the graphics card draw the window and do the upscaling; the game runs without it. Needs Python 3.9 or newer.
 
 ## Controls
 
@@ -93,7 +95,26 @@ Click a tile to discard it and click the buttons to call or win.
 | L | Next song |
 | F11 | Full screen |
 
-On the phone: tap a tile to lift it, tap it again to discard. Characters, tiles, places and settings are under Menu.
+### Controller
+
+Plug one in or pair it and press any button. Xbox, PlayStation, Switch and most other controllers work on Linux, Windows and Android. A bright frame shows what you're on. Button names below are for an Xbox controller; on others, use the button in the same place.
+
+| Button | Does |
+| --- | --- |
+| Stick / D-pad | Move the highlight |
+| A | Choose: discard, call, press a button |
+| B | Back, or pass on a call |
+| X | Riichi |
+| Y | Yaku list |
+| LB / RB | Turn pages. In a game: auto-pass calls / next song |
+| Back / Select | Coach on/off |
+| Start | Menu |
+
+The arrow keys and Enter work the same way.
+
+### Phone
+
+Tap a tile to lift it, then tap it again to discard. Characters, tiles, places and settings are under Menu.
 
 ## Music
 
@@ -114,7 +135,7 @@ Not included: pao (liability payments), and ron on a closed kan for thirteen orp
 
 ## About the source code
 
-About 4,900 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
+About 5,500 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
 
 ```
 rules.py  ->  engine.py  ->  main.py  ->  phone.py
@@ -130,6 +151,7 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 | `ai.py` | The computer players and the coach. They only use what a real player could see |
 | `main.py` | The window: drawing, sounds, buttons, cut-ins and the menu |
 | `music.py` | The music player: the lofi tracks and your own songs |
+| `pads.py` | Game controllers |
 | `phone.py` | The wide phone layout. Run it on a computer to preview it |
 | `scenery.py` | The places, and the petals, snow, fireflies and fireworks |
 | `splash.py` | The DETH MEDIA card: the ninja, the dragon and the monk |
@@ -155,14 +177,16 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 
 **How the launcher preview works:** it isn't a video file. `Demo` in `main.py` runs a second, silent copy of the game that the computer plays, so it always matches the real thing.
 
-**How upscaling works:** the game paints itself at 1280 x 960 and the graphics card enlarges it. The two shaders come from AMD's and NVIDIA's own source code. DLSS and XeSS aren't included: they are closed source and need motion data from a 3D engine.
+**How it fills the screen:** everything important sits on a 1280 x 960 stage. `fit()` in `main.py` adds as much garden around it as the window needs and moves the side panels out to the edges, so nothing is squashed.
+
+**How upscaling works:** the game paints itself 960 lines high and the graphics card enlarges it. The two shaders come from AMD's and NVIDIA's own source code. DLSS and XeSS aren't included: they are closed source and need motion data from a 3D engine.
 
 **Easy things to change:** `PEOPLE` in `wardrobe.py` holds the character names and card colours. `LINES` and `TITLES` near the top of `main.py` hold what they say and the episode titles.
 
 **Windows build:**
 
 ```
-pyinstaller --onefile --windowed --name SummerRiichi --icon icon.ico --add-data "art;art" --add-data "tiles;tiles" --add-data "fonts;fonts" --add-data "gallery;gallery" --add-data "outfits;outfits" --add-data "shaders;shaders" --add-data "scenes;scenes" --add-data "splash;splash" --add-data "music;music" --hidden-import glcontext main.py
+pyinstaller --onefile --windowed --name SummerRiichi --icon icon.ico --add-data "art;art" --add-data "tiles;tiles" --add-data "fonts;fonts" --add-data "gallery;gallery" --add-data "outfits;outfits" --add-data "shaders;shaders" --add-data "scenes;scenes" --add-data "splash;splash" --add-data "music;music" --hidden-import glcontext --hidden-import pygame._sdl2.controller main.py
 ```
 
 ## Credits

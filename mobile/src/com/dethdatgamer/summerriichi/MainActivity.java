@@ -5,7 +5,11 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.ValueCallback;
@@ -29,6 +33,15 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 28) {      // use the whole screen, next to the camera hole too
+            try {
+                WindowManager.LayoutParams p = getWindow().getAttributes();
+                WindowManager.LayoutParams.class.getField("layoutInDisplayCutoutMode").setInt(p, 1);
+                getWindow().setAttributes(p);
+            } catch (ReflectiveOperationException old) {
+                // then the strip beside the hole stays dark
+            }
+        }
         web = new WebView(this);
         web.setBackgroundColor(0xff16241f);
         WebSettings s = web.getSettings();
@@ -111,6 +124,62 @@ public class MainActivity extends Activity {
                     | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                     | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         }
+    }
+
+    // ---- game controllers, remotes and keyboards: each button is passed on by name
+    private String leaning = "";
+
+    private static String button(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: return "a";
+            case KeyEvent.KEYCODE_BUTTON_B: return "b";
+            case KeyEvent.KEYCODE_BUTTON_X: return "x";
+            case KeyEvent.KEYCODE_BUTTON_Y: return "y";
+            case KeyEvent.KEYCODE_BUTTON_L1: return "lb";
+            case KeyEvent.KEYCODE_BUTTON_R1: return "rb";
+            case KeyEvent.KEYCODE_BUTTON_START: return "start";
+            case KeyEvent.KEYCODE_BUTTON_SELECT: return "select";
+            case KeyEvent.KEYCODE_DPAD_UP: return "up";
+            case KeyEvent.KEYCODE_DPAD_DOWN: return "down";
+            case KeyEvent.KEYCODE_DPAD_LEFT: return "left";
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return "right";
+            default: return null;
+        }
+    }
+
+    private void tell(String name, boolean down) {
+        web.evaluateJavascript("window.riichiPad&&riichiPad('" + name + "'," + down + ")", null);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        String name = button(e.getKeyCode());
+        if (name == null) return super.dispatchKeyEvent(e);
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) tell(name, true);
+        if (e.getAction() == KeyEvent.ACTION_UP) tell(name, false);
+        return true;
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if ((e.getSource() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK) {
+            return super.dispatchGenericMotionEvent(e);
+        }
+        float x = e.getAxisValue(MotionEvent.AXIS_HAT_X), y = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
+        if (x == 0 && y == 0) {
+            x = e.getAxisValue(MotionEvent.AXIS_X);
+            y = e.getAxisValue(MotionEvent.AXIS_Y);
+        }
+        String way = "";
+        if (Math.max(Math.abs(x), Math.abs(y)) > .55f) {
+            way = Math.abs(x) > Math.abs(y) ? (x < 0 ? "left" : "right") : (y < 0 ? "up" : "down");
+        }
+        if (!way.equals(leaning)) {
+            if (!leaning.isEmpty()) tell(leaning, false);
+            if (!way.isEmpty()) tell(way, true);
+            leaning = way;
+        }
+        return true;
     }
 
     @Override

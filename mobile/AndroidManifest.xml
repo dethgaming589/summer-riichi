@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.dethdatgamer.summerriichi" android:versionCode="14" android:versionName="2.3">
+    package="com.dethdatgamer.summerriichi" android:versionCode="15" android:versionName="2.4">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application android:label="Summer Riichi" android:icon="@mipmap/icon" android:allowBackup="true"
         android:hardwareAccelerated="true" android:theme="@style/Game">
         <activity android:name=".MainActivity" android:exported="true"

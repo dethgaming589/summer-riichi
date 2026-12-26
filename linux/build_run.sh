@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 unset LD_PRELOAD LD_LIBRARY_PATH
 OUT=$(mktemp -d)
 python3 -m PyInstaller --noconfirm --clean --onedir --windowed --name SummerRiichi \
-    --add-data "$PWD/art:art" --add-data "$PWD/tiles:tiles" --add-data "$PWD/fonts:fonts" --add-data "$PWD/gallery:gallery" --add-data "$PWD/outfits:outfits" --add-data "$PWD/shaders:shaders" --add-data "$PWD/scenes:scenes" --add-data "$PWD/splash:splash" --add-data "$PWD/music:music" --hidden-import glcontext \
+    --add-data "$PWD/art:art" --add-data "$PWD/tiles:tiles" --add-data "$PWD/fonts:fonts" --add-data "$PWD/gallery:gallery" --add-data "$PWD/outfits:outfits" --add-data "$PWD/shaders:shaders" --add-data "$PWD/scenes:scenes" --add-data "$PWD/splash:splash" --add-data "$PWD/music:music" --hidden-import glcontext --hidden-import pygame._sdl2.controller \
     --exclude-module numpy --exclude-module tkinter --exclude-module PIL --exclude-module cv2 \
     --distpath "$OUT/dist" --workpath "$OUT/work" --specpath "$OUT" main.py
 P="$OUT/payload"

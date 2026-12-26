@@ -50,15 +50,14 @@ class Splash:
     def spot(self, x, y):
         return self.left + x * self.k, self.top + y * self.k
 
-    def draw(self, s, view, now):
+    def night(self, now):
+        """How dark the view behind is: the night comes up out of the dark."""
+        return 6, 8, 26, 70 + int(110 * (1 - clamp(now * 60 / 40)))
+
+    def draw(self, s, now):
         """now is seconds since the splash began."""
         t = now * 60
         fade = clamp((420 - t) / 36)
-        s.blit(view, (0, 0))
-        shade = pygame.Surface((self.w, self.h), pygame.SRCALPHA)
-        dark = 70 + int(110 * (1 - clamp(t / 40)))      # the night comes up out of the dark
-        shade.fill((6, 8, 26, dark))
-        s.blit(shade, (0, 0))
         self.draw_circle(s, t)
         if t < 96:
             self.draw_ninja(s, t)

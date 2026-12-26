@@ -11,10 +11,11 @@ background:#16241f url(game/art/cover_phone.png) center/cover}
 #wait b{font:44px Dela,sans-serif;color:#ffd24a;-webkit-text-stroke:8px #16241f;paint-order:stroke fill}
 #wait span{background:#16241fdd;padding:8px 20px;margin-top:14px;max-width:80%}
 </style></head><body>
+<div id="hole" style="position:absolute;visibility:hidden;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)"></div>
 <div id="wait"><span id="msg">Shuffling the tiles...</span></div>
 <script src="pyodide/pyodide.js"></script>
 <script>
-const imgs = {}, sounds = [], shaders = {}; let audio = null, view = null, pic = null, scaler = null, broken = false;
+const imgs = {}, sounds = [], shaders = {}; let audio = null, view = null, pic = null, scaler = null, broken = false, shape = null, stage = [1280,592,0,0];
 const mk = (w,h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const probe = mk(1,1).getContext('2d'); const fm = {}, wd = {};
 const begin = (c, col) => { if (col === 'erase') { c.globalCompositeOperation = 'destination-out'; col = '#000'; } c.fillStyle = c.strokeStyle = col; };
@@ -23,9 +24,14 @@ window.riichi = {
   load(){ try { return localStorage.getItem('summer-riichi') || '{}'; } catch(e) { return '{}'; } },
   save(t){ try { localStorage.setItem('summer-riichi', t); } catch(e) {} },
   canvas(w,h,alpha,q){ const c = mk(Math.ceil(w*q),Math.ceil(h*q)); if(!alpha){ const x=c.getContext('2d'); x.fillStyle='#000'; x.fillRect(0,0,c.width,c.height);} return c; },
+  corner(x,q,ox,oy){ x.setTransform(q,0,0,q,ox*q,oy*q); },
+  flipped(c,s,w,h,fx,fy){ c.save(); c.translate(fx?w:0,fy?h:0); c.scale(fx?-1:1,fy?-1:1); c.drawImage(s,0,0,w,h); c.restore(); },
+  shape(){ if(!shape) measure(); return shape; },
+  stage(w,h,ox,oy){ stage=[w,h,ox,oy]; fit(); },
+  padState(){ return padNames(); },
   context(c,q){ const x = c.getContext('2d'); x.setTransform(q,0,0,q,0,0); x.imageSmoothingQuality = 'high'; return x; },
   screen(c){ pic = c; attach(); },
-  upscale(kind){ scaler = null; broken = false; if(kind!=='off'){ try { scaler = makeScaler(kind); } catch(e){ console.warn(e); broken = true; } } if(pic) attach(); },
+  upscale(kind){ if(kind===(scaler?scaler.kind:'off')){ broken=false; return; } if(scaler) scaler.close(); scaler = null; broken = false; if(kind!=='off'){ try { scaler = makeScaler(kind); } catch(e){ console.warn(e); broken = true; } } if(pic) attach(); },
   upscaling(){ return !!scaler; }, upscaleFailed(){ return broken; },
   warp(c,s,x0,x1,y0,x2,x3,y1,far,near,q){ // every row of the result is one row of the picture
     const k=2*q, bx=Math.floor(Math.min(x0,x2))-1, w=Math.ceil(Math.max(x1,x3))+1-bx, n=Math.max(1,Math.round((y1-y0)*k)), t=mk(Math.ceil(w*k),n), g=t.getContext('2d'); g.imageSmoothingQuality='high';
@@ -90,7 +96,7 @@ function place(g, seat, mode){
   else g.connect(out);
 }
 // the finished picture goes on screen as it is, or through FSR / NIS on the graphics chip
-function attach(){ const c = scaler ? scaler.glass : pic; if(view===c) return; if(view) view.replaceWith(c); else document.body.insertBefore(c, document.getElementById('wait')); view = c; if(!c.heard){ c.heard = true; listen(c); } fit(); }
+function attach(){ const c = scaler ? scaler.glass : pic; if(view===c){ fit(); return; } if(view) view.replaceWith(c); else document.body.insertBefore(c, document.getElementById('wait')); view = c; if(!c.heard){ c.heard = true; listen(c); } fit(); }
 function makeScaler(kind){
   const glass = mk(1,1), gl = glass.getContext('webgl2',{alpha:false,antialias:false,depth:false}); if(!gl) throw Error('no WebGL 2');
   const compile = (type,text) => { const s=gl.createShader(type); gl.shaderSource(s,text); gl.compileShader(s); if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s)); return s; };
@@ -103,8 +109,8 @@ function makeScaler(kind){
   if(kind==='nis'){ texture(gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,6,128,0,gl.RED,gl.FLOAT,new Float32Array(shaders.nis_filters)); }
   gl.activeTexture(gl.TEXTURE0); const input=texture(gl.LINEAR), middle=texture(gl.LINEAR), fb=gl.createFramebuffer(); let mw=0, mh=0;
   const pass = (g,t,target,w,h,tick) => { gl.bindFramebuffer(gl.FRAMEBUFFER,target); gl.viewport(0,0,w,h); gl.useProgram(g.p); gl.bindTexture(gl.TEXTURE_2D,t);
-    gl.uniform1i(g.at.src,0); gl.uniform1i(g.at.coef,1); gl.uniform2f(g.at.inSize,pic.width,pic.height); gl.uniform2f(g.at.outSize,w,h); gl.uniform2f(g.at.origin,0,0); gl.uniform1f(g.at.tick,tick); gl.uniform1f(g.at.lines,592); gl.drawArrays(gl.TRIANGLES,0,3); };
-  return { glass, resize(){ const d=devicePixelRatio||1, k=Math.min(innerWidth/1280,innerHeight/592)*d, w=Math.round(1280*k), h=Math.round(592*k); if(glass.width!==w||glass.height!==h){ glass.width=w; glass.height=h; } },
+    gl.uniform1i(g.at.src,0); gl.uniform1i(g.at.coef,1); gl.uniform2f(g.at.inSize,pic.width,pic.height); gl.uniform2f(g.at.outSize,w,h); gl.uniform2f(g.at.origin,0,0); gl.uniform1f(g.at.tick,tick); gl.uniform1f(g.at.lines,stage[1]); gl.drawArrays(gl.TRIANGLES,0,3); };
+  return { glass, kind, close(){ const x=gl.getExtension('WEBGL_lose_context'); if(x) x.loseContext(); }, resize(){ const d=devicePixelRatio||1, k=Math.min(innerWidth/stage[0],innerHeight/stage[1])*d, w=Math.round(stage[0]*k), h=Math.round(stage[1]*k); if(glass.width!==w||glass.height!==h){ glass.width=w; glass.height=h; } },
     show(tick){ const w=glass.width, h=glass.height, grow=w>pic.width*1.02; gl.bindTexture(gl.TEXTURE_2D,input); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,pic);
       if(grow){ const a=kind==='nis'&&w>pic.width*2?pic.width*2:w, b=kind==='nis'&&w>pic.width*2?pic.height*2:h;
         if(a!==mw||b!==mh){ mw=a; mh=b; gl.bindTexture(gl.TEXTURE_2D,middle); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,a,b,0,gl.RGBA,gl.UNSIGNED_BYTE,null); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,middle,0); }
@@ -112,17 +118,26 @@ function makeScaler(kind){
       else pass(plain,input,null,w,h,tick); }, lost: () => gl.isContextLost() };
 }
 const key = p => p.replace(/^.*\/(art|tiles|gallery|outfits|scenes|splash)\//,'$1/');
-function fit(){ if(!view) return; if(scaler) scaler.resize(); const k=Math.min(innerWidth/view.width, innerHeight/view.height); view.style.width=view.width*k+'px'; view.style.height=view.height*k+'px';
-  view.style.left=(innerWidth-view.width*k)/2+'px'; view.style.top=(innerHeight-view.height*k)/2+'px'; }
-addEventListener('resize', fit);
-const at = e => { const r=view.getBoundingClientRect(); return [(e.clientX-r.left)*1280/r.width,(e.clientY-r.top)*592/r.height]; };
+function fit(){ if(!view) return; if(scaler) scaler.resize(); const k=Math.min(innerWidth/stage[0], innerHeight/stage[1]); let w=stage[0]*k, h=stage[1]*k; if(innerWidth-w<5) w=innerWidth; if(innerHeight-h<5) h=innerHeight;
+  view.style.width=w+'px'; view.style.height=h+'px'; view.style.left=(innerWidth-w)/2+'px'; view.style.top=(innerHeight-h)/2+'px'; }
+// the shape of the screen, and how far a camera hole reaches in from either end
+function measure(){ const s=getComputedStyle(document.getElementById('hole')); shape=[innerWidth,innerHeight,Math.max(parseFloat(s.paddingLeft)||0,parseFloat(s.paddingRight)||0)]; }
+addEventListener('resize', () => { measure(); fit(); });
+const at = e => { const r=view.getBoundingClientRect(); return [(e.clientX-r.left)*stage[0]/r.width-stage[2],(e.clientY-r.top)*stage[1]/r.height-stage[3]]; };
 function listen(c){
   c.addEventListener('pointerdown', e => { taps.push(['mouse_down',at(e)]); c.setPointerCapture(e.pointerId); e.preventDefault(); });
   c.addEventListener('pointermove', e => { if(e.buttons) taps.push(['mouse_move',at(e)]); });
   for(const n of ['pointerup','pointercancel']) c.addEventListener(n, () => taps.push(['mouse_up']));
 }
+// controllers: the app passes buttons on (riichiPad); in a plain browser they come from the Gamepad list
+const held_ = new Set(), tapped = new Set(), BUTTONS = ['a','b','x','y','lb','rb','','','select','start','','','up','down','left','right'];
+window.riichiPad = (name,down) => { if(down){ held_.add(name); tapped.add(name); } else held_.delete(name); };
+function padNames(){ const out=new Set([...held_,...tapped]); tapped.clear(); let list=[]; try { list=navigator.getGamepads ? navigator.getGamepads() : []; } catch(e){}
+  for(const g of list){ if(!g||!g.connected) continue; g.buttons.forEach((b,i) => { if(b.pressed&&BUTTONS[i]) out.add(BUTTONS[i]); });
+    const x=g.axes[0]||0, y=g.axes[1]||0; if(Math.max(Math.abs(x),Math.abs(y))>.55) out.add(Math.abs(x)>Math.abs(y) ? (x<0?'left':'right') : (y<0?'up':'down')); }
+  return [...out].join(','); }
 let taps = [], paused = false, app = null;
-document.addEventListener('visibilitychange', () => { paused = document.hidden; if(paused) player.pause(); else wakeSong(); });
+document.addEventListener('visibilitychange', () => { paused = document.hidden; held_.clear(); if(paused) player.pause(); else wakeSong(); });
 window.goBack = () => { try { return app ? app.back() : false; } catch(e) { return false; } };
 const say = t => { document.getElementById('msg').textContent = t; };
 async function start(){
@@ -143,16 +158,18 @@ async function start(){
   const step = p.runPython(`
 def step(dt):
     app.now += min(.1, dt)
+    app.fit()
+    app.use_pads()
     app.update()
     app.draw()
-    app.window.blit(app.screen, (0, 0))
+    app.window.blit(app.full, (0, 0))
     return app.scene in ('splash', 'cover') or app.scene == 'game' and bool(app.shows or app.flying)
 step`);
   document.getElementById('wait').remove();
   let busy = false, last = performance.now(); window.frames_ = 0; window.spent = 0;
   const loop = now => {
     if(!paused && now-last >= (busy ? 30 : 60) - 4 || taps.length && !paused){ const dt=(now-last)/1000; last=now; const t0=performance.now();
-      try { for(const [what,xy] of taps.splice(0)) { if(!xy) { app.mouse_up(); continue; } const pt=p.toPy(xy); app[what](pt); pt.destroy(); } busy = step(dt); if(scaler){ if(scaler.lost()) riichi.upscale('off'); else scaler.show(app.tv ? Math.floor(performance.now()/83)%997 : -1); } }
+      try { for(const [what,xy] of taps.splice(0)) { app.touched(); if(!xy) { app.mouse_up(); continue; } const pt=p.toPy(xy); app[what](pt); pt.destroy(); } busy = step(dt); if(scaler){ if(scaler.lost()) riichi.upscale('off'); else scaler.show(app.tv ? Math.floor(performance.now()/83)%997 : -1); } }
       catch(e){ console.error(e); fail(e); return; }
       window.frames_++; window.spent += performance.now()-t0; }
     else if(paused) last = now;
