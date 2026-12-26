@@ -8,6 +8,7 @@ import math
 import os
 import random
 import sys
+import time
 import warnings
 
 import pygame
@@ -15,6 +16,7 @@ import pygame
 import ai
 import engine
 import music
+import online
 import pads
 import rules as R
 import table3d
@@ -60,6 +62,54 @@ LINES = {
              "Ron": ["Yes! Exactly the one I needed!", "Thanks, that was sweet of you!"],
              "Tsumo": ["I knew it was coming!", "Right into my hand!"],
              "Pon": ["Ooh, mine!"], "Chi": ["Perfect, thank you!"], "Kan": ["All four? Lucky me!"]},
+    "terrence": {"Riichi": ["Riichi. Clock's running, y'all.", "One tile from the crown!"],
+                 "Ron": ["Nothing but net!", "You walked right into it!"],
+                 "Tsumo": ["Called my own shot!", "That's how champs do it!"],
+                 "Pon": ["Give me that!"], "Chi": ["Smooth pass!"], "Kan": ["Four on the floor!"]},
+    "imani": {"Riichi": ["Riichi. I speak this win into being.", "Patience. My tile is on its way."],
+              "Ron": ["And that is my tile. Thank you.", "The answer was yours all along."],
+              "Tsumo": ["Everything comes in its season.", "I drew it myself, as I should."],
+              "Pon": ["That belongs with me."], "Chi": ["A lovely fit."], "Kan": ["Four corners. Balanced."]},
+    "andre": {"Riichi": ["Riichi. No rush, no stress.", "Just waiting on one more, fam."],
+              "Ron": ["Appreciate you!", "Yep. That's the one."],
+              "Tsumo": ["Worth the wait.", "Easy does it. I win."],
+              "Pon": ["I'll hold that."], "Chi": ["Right on time."], "Kan": ["Well, look at that. Four!"]},
+    "nia": {"Riichi": ["Riichi! Watch and learn!", "Game on. I'm one away!"],
+            "Ron": ["Buzzer beater!", "Oh, you shouldn't have!"],
+            "Tsumo": ["All me, baby!", "Did you see that draw?"],
+            "Pon": ["Rebound!"], "Chi": ["Assist, thank you!"], "Kan": ["Quad! Let's go!"]},
+    "dante": {"Riichi": ["Riichi. Try and stop me.", "Keep your eyes on your own tiles."],
+              "Ron": ["Got you cold!", "Too easy!"],
+              "Tsumo": ["Luck? No. Skill.", "Boom. Right off the wall!"],
+              "Pon": ["Mine now."], "Chi": ["I needed that."], "Kan": ["All four, all mine!"]},
+    "simone": {"Riichi": ["Riichi. Shall we dance?", "I have a good feeling about this."],
+               "Ron": ["Merci! I'll take that.", "What perfect timing!"],
+               "Tsumo": ["And the curtain falls!", "Beautiful, isn't it?"],
+               "Pon": ["That's my colour."], "Chi": ["Just what I ordered."], "Kan": ["An encore! Four!"]},
+    "miguel": {"Riichi": ["Riichi! Here we go!", "One more and it's mine!"],
+               "Ron": ["Panalo! I win!", "Thanks, friend. That's my tile!"],
+               "Tsumo": ["Ayos! Drew it myself!", "Did I tell you or did I tell you?"],
+               "Pon": ["Sige, I'll take it!"], "Chi": ["Nice, that connects!"], "Kan": ["Four of a kind, wow!"]},
+    "amihan": {"Riichi": ["Riichi. The wind has changed.", "Listen. It's nearly here."],
+               "Ron": ["The breeze carried it to me.", "Salamat. That was kind of you."],
+               "Tsumo": ["It came to me by itself.", "As gentle as the morning."],
+               "Pon": ["May I? Thank you."], "Chi": ["It was meant to be here."], "Kan": ["All four winds together."]},
+    "ramon": {"Riichi": ["Riichi. My lola taught me this one.", "Watch closely, young ones."],
+              "Ron": ["Panalo! Pay your elders!", "Fifty years of practice!"],
+              "Tsumo": ["Still got it!", "Ay, what a tile!"],
+              "Pon": ["Ah, I was saving a place for it."], "Chi": ["Come here, little one."], "Kan": ["Four! Like the old days!"]},
+    "ligaya": {"Riichi": ["Riichi! I'm so excited!", "Eee! Only one more!"],
+               "Ron": ["Yay! That's mine!", "Sorry! Not sorry!"],
+               "Tsumo": ["I did it! I did it!", "Best tile ever!"],
+               "Pon": ["Yay, matching ones!"], "Chi": ["Ooh, cute set!"], "Kan": ["Four? No way!"]},
+    "paolo": {"Riichi": ["Riichi. Ride the wave.", "It's coming. I can hear it."],
+              "Ron": ["Surf's up. I win.", "Caught it!"],
+              "Tsumo": ["Smooth ride all the way in.", "Ayos. Nice and clean."],
+              "Pon": ["I'll catch that one."], "Chi": ["Right in the pocket."], "Kan": ["Big wave! Four!"]},
+    "tala": {"Riichi": ["Riichi! Reach for the stars!", "My lucky star is out tonight!"],
+             "Ron": ["A falling star, and I caught it!", "Bright and early, I win!"],
+             "Tsumo": ["Written in the stars!", "Shine! That's the one!"],
+             "Pon": ["Come to me!"], "Chi": ["That lines right up!"], "Kan": ["A whole constellation!"]},
 }
 TITLES = ["{d} Deals the Cards of Fate!", "The Tile That Never Came", "Cicadas Over the Garden Table",
           "{d}'s Secret Wait!", "Don't Look Back at the River", "One Thousand Points of Resolve",
@@ -271,6 +321,17 @@ class Sounds:
 
 
 # ----------------------------------------------------------------- drawing ---
+MOODS = "_back", "_neutral", "_fierce", "_happy", "_cut"
+
+
+class Pictures(dict):
+    """The pictures in art/.  One that isn't here yet is loaded when it's asked for."""
+
+    def __missing__(self, name):
+        self[name] = im = pygame.image.load(asset("art", name + ".png")).convert_alpha()
+        return im
+
+
 class Art:
     def __init__(self):
         self.cache = {}
@@ -290,9 +351,11 @@ class Art:
         self.names = {k: n for k, n in enumerate(names)}
         self.names.update({(4, "red"): "Man5-Dora", (13, "red"): "Pin5-Dora", (22, "red"): "Sou5-Dora"})
         self.wear = checked(None)       # who wears what
-        self.img = {}
+        self.img = Pictures()
         self.wides, self.tops = {}, {}
         for f in os.listdir(asset("art")):
+            if f[:-4].endswith(MOODS):  # people are loaded when they're first needed
+                continue
             im = pygame.image.load(asset("art", f))
             self.img[f[:-4]] = im.convert() if f.startswith(("title", "table", "cover")) else im.convert_alpha()
 
@@ -584,6 +647,7 @@ class App:
         self.splash, self.splash_at = None, None
         self.demo = None                # the preview playing on the launcher screen
         self.place_page = 0
+        self.cover_at = 0.0
         self.pictures = None            # the gallery, loaded when first opened
         self.picture = 0
         self.back_to = "title"
@@ -616,6 +680,8 @@ class App:
         self.slider = None              # the volume bar, while it's on screen
         self.dragging = False
         self.game = None
+        self.net = None                 # the online table, while you're at one
+        self.typed = ""                 # the code being typed in
         self.running = True
         # game controllers
         self.pads = pads.Pads()
@@ -845,6 +911,12 @@ class App:
         action()
 
     def goto(self, scene):
+        if self.net:
+            if scene == "title":
+                self.leave_table()
+            elif scene == "wardrobe" and self.net.state == "playing":
+                self.tip = "Change clothes before or after an online game", self.now
+                return
         if scene in ("help", "tiles", "wardrobe", "settings", "places"):
             self.back_to = self.scene
             self.page = 0
@@ -854,8 +926,17 @@ class App:
 
     # ----------------------------------------------------------------- game
     def new_game(self, rounds):
+        if self.net and not self.net.hosting:
+            self.tip = "The host starts the next game", self.now
+            return
+        if self.net:
+            self.sit_down(self.net.begin())
         self.game = engine.Game(list(NAMES), rounds, self.seed, human=0)
         self.flow = self.game.run()
+        self.open_table()
+        self.request(next(self.flow))
+
+    def open_table(self):
         self.shows = []                 # cut-ins and cards waiting to be shown
         self.show_start = None
         self.subtitle = None
@@ -869,9 +950,10 @@ class App:
         self.moods = {}
         self.scene = "game"
         self.new_hand = True
-        self.request(next(self.flow))
 
     def request(self, req):
+        if self.net and self.net.hosting:
+            self.net.show(self.game, req, self.new_hand and req.type == "turn")
         self.req = req
         self.act_at = self.now + AI_DELAY
         self.riichi_mode = False
@@ -913,12 +995,16 @@ class App:
             self.subtitle = (f"{NAMES[seat]}: {random.choice(lines)}", self.now + 2.6)
 
     def answer(self, action):
+        if self.net and not self.net.hosting:
+            self.tell_host(action)
+            return
         if self.req.type == "hand_over":
             self.new_hand = True
         self.request(self.flow.send(action))
 
     def my_go(self):
-        return (self.req.type in ("turn", "call") and self.req.seat == 0 and not self.shows
+        return ((not self.net or self.net.hosting or self.net_req is self.req)
+                and self.req.type in ("turn", "call") and self.req.seat == 0 and not self.shows
                 and self.scene == "game")
 
     def update(self):
@@ -926,10 +1012,12 @@ class App:
             if self.music.tick(self.now, min(.2, max(0, self.now - self.music_at))):
                 self.remember(**self.music.saved())
         self.music_at = self.now
+        if self.net:
+            self.play_online()
         while self.testing and self.now >= self.testing[0][0]:
             self.sounds.play("call", self.testing.pop(0)[1])
-        if self.scene != "game":
-            return
+        if self.scene != "game" and not (self.net and self.net.state == "playing" and self.game):
+            return                      # an online game doesn't stop for menus
         if self.shows:
             show = self.shows[0]
             if self.show_start is None:
@@ -942,10 +1030,25 @@ class App:
             if self.now - self.show_start > show["length"]:
                 self.end_show()
             return
-        req = self.req
+        req, net = self.req, self.net
+        if net and not net.hosting:
+            if self.net_req is not req:
+                return                  # already answered: the host has it now
+        elif net and req.type == "hand_over" and net.left() < 0:
+            self.answer(None)           # the host has wandered off
+            return
         if req.type not in ("turn", "call") or self.now < self.act_at:
             return
         if req.seat != 0:
+            if net:
+                if net.hosting and (act := net.action(req.seat)):
+                    self.answer(act)
+                    return
+                if not net.hosting or net.waiting(req.seat):
+                    return
+            self.answer(ai.rival(self.game, req))
+            return
+        if net and net.hosting and net.left() < 0:
             self.answer(ai.choose(self.game, req))
             return
         o = req.options
@@ -995,10 +1098,13 @@ class App:
     # --------------------------------------------------------------- scenes
     def draw(self):
         self.buttons, self.named = [], {}
-        {"splash": self.draw_splash, "places": self.draw_places, "music": self.draw_music, "cover": self.draw_cover, "tiles": self.draw_designs,
+        {"splash": self.draw_splash, "people": self.draw_people, "online": self.draw_online, "join": self.draw_join, "lobby": self.draw_lobby,
+         "places": self.draw_places, "music": self.draw_music, "cover": self.draw_cover, "tiles": self.draw_designs,
          "wardrobe": self.draw_wardrobe, "settings": self.draw_settings, "sound": self.draw_sound, "gallery": self.draw_gallery,
          "title": self.draw_title, "game": self.draw_game, "help": self.draw_help}[self.scene]()
         self.draw_song_note()
+        if self.net and self.scene == "game":
+            self.draw_net()
         self.draw_focus()
         if self.tv and not self.card_draws_tv():
             tick = int(self.now * 12)   # film grain moves at animation speed
@@ -1035,20 +1141,28 @@ class App:
         self.air(.8, 0, "moon")
 
     def end_splash(self):
-        self.scene, self.splash = "cover", None
+        self.scene, self.splash, self.cover_at = "cover", None, self.now
 
     # the launcher: where the video window goes, the logo's middle and size, and who stands where
     video = pygame.Rect(312, 208, 656, 492)
     logo = (640, 58, 74), (640, 148, 92)
-    crowd = tuple((name, -8 + i * 208, 694, 306, mood) for i, (name, mood) in enumerate((
-        ("goro", "fierce"), ("you", "fierce"), ("julian", "happy"), ("maya", "happy"), ("reika", "neutral"), ("kaede", "happy"))))
+    crowd = tuple((-8 + i * 208, 694, 306) for i in range(6))
+    # who stands there: three groups take turns
+    GROUPS = ((("goro", "fierce"), ("you", "fierce"), ("julian", "happy"), ("maya", "happy"), ("reika", "neutral"), ("kaede", "happy")),
+              (("miguel", "fierce"), ("imani", "happy"), ("terrence", "fierce"), ("amihan", "happy"), ("dante", "happy"), ("nia", "happy")),
+              (("ramon", "happy"), ("simone", "happy"), ("andre", "neutral"), ("ligaya", "happy"), ("paolo", "happy"), ("tala", "happy")))
+    GROUP_TIME = 5.0
 
     def draw_cover(self):
         """The launcher screen: everybody, and a preview of the game.  Any click goes on to the menu."""
         s = self.screen
         self.backdrop(1, self.video.y)
-        for name, x, y, size, mood in self.crowd:
-            self.stand_out(self.art.portrait(name, mood, size), x, y + int(4 * math.sin(self.now * 1.5 + x)))
+        turn, t = divmod(self.now - self.cover_at, self.GROUP_TIME)
+        for i, ((x, y, size), (name, mood)) in enumerate(zip(self.crowd, self.GROUPS[int(turn) % 3])):
+            up = min(1, max(0, (t - i * .05) / .3)) if turn else 1      # they pop up one after another
+            down = max(0, (t - self.GROUP_TIME + .3) / .3)
+            hide = size * ((1 - up) ** 2 + down ** 2)
+            self.stand_out(self.art.portrait(name, mood, size), x, y + int(hide + 4 * math.sin(self.now * 1.5 + x)))
         if self.demo is None:
             self.demo = Demo(self)
         shown = self.demo.picture(self.now, self.video.size)
@@ -1115,10 +1229,12 @@ class App:
                 ("FULL GAME", "East and South rounds", lambda: self.new_game(2)),
                 ("HOW TO PLAY", "Rules and winning hands", lambda: self.goto("help")),
                 ("QUIT", "", self.quit))):
-            y = 535 + i * 94
+            y = (545 if self.is_online() else 535) + i * 94
             self.button((480, y, 320, 74 if sub else 56), label, act, (RED, "#7d3fa0", "#17666b", "#5b4030")[i], 28)
             if sub:
                 self.put(sub, (640, y + 64), 14, "center", color=INK if self.buttons[-1][0].collidepoint(self.mouse) else CREAM)
+        if self.is_online():
+            self.button((480, 440, 320, 84), "PLAY ONLINE", self.open_online, "#2c7fb0", 30)
         self.draw_gallery_button()
 
     def draw_gallery_button(self):
@@ -1247,13 +1363,45 @@ class App:
 
     def change_person(self, step):
         """Puts the next character in this seat.  If they're sitting elsewhere, the two swap."""
-        everyone, cast = list(PEOPLE), list(CAST)
-        new = everyone[(everyone.index(cast[self.person]) + step) % len(everyone)]
+        everyone = list(PEOPLE)
+        self.seat_person(everyone[(everyone.index(CAST[self.person]) + step) % len(everyone)])
+
+    def seat_person(self, new):
+        """Puts somebody in the seat being dressed.  If they're sitting elsewhere, the two swap."""
+        cast = list(CAST)
         if new in cast:
             cast[cast.index(new)] = cast[self.person]
         cast[self.person] = new
         seat_people(cast)
         self.remember(seats=cast)
+
+    def draw_people(self):
+        """Everybody at once, to pick who sits in a seat."""
+        s = self.screen
+        self.backdrop()
+        tall = H > 700
+        who = "PICK WHO YOU PLAY AS" if self.person == 0 else f"PICK RIVAL {self.person}"
+        self.put(who, (640, 46 if tall else 26), 46 if tall else 32, "center", big=True, color=GOLD, outline=5, slant=.2)
+        cols, cw, ch, top = (6, 204, 252, 86) if tall else (9, 138, 220, 52)
+        for i, (name, (label, color)) in enumerate(PEOPLE.items()):
+            r = pygame.Rect(640 - cols * cw // 2 + i % cols * cw + 5, top + i // cols * ch, cw - 10, ch - 10)
+            on, hot = CAST[self.person] == name, r.collidepoint(self.mouse)
+            pygame.draw.rect(s, INK, r.inflate(8, 8), border_radius=12)
+            pygame.draw.rect(s, color, r, border_radius=8)
+            size = 226 if tall else 158
+            face = self.art.portrait(name, "happy" if hot else "neutral", size)
+            box = pygame.Rect(r.x, r.y, r.w, r.h - 36)
+            x = (face.get_width() - box.w) // 2
+            s.blit(face, (max(box.x, box.x - x), box.bottom - min(size, box.h)), (max(0, x), 0, min(face.get_width(), box.w), min(size, box.h)))
+            pygame.draw.rect(s, INK, (r.x, r.bottom - 38, r.w, 38), border_radius=8)
+            seat = CAST.index(name) if name in CAST else -1
+            self.put(label, (r.centerx, r.bottom - 19), 23 if tall else 19, "center", color=GOLD if on else CREAM)
+            if seat >= 0:               # already at the table
+                self.put("YOU" if seat == 0 else f"RIVAL {seat}", (r.centerx, r.y + 14), 15, "center", outline=3, color=CYAN)
+            if on or hot:
+                pygame.draw.rect(s, GOLD, r, 5, border_radius=8)
+            self.buttons.append((r, lambda n=name: (self.seat_person(n), setattr(self, "scene", "wardrobe"))))
+        self.button((530, H - 100, 220, 76) if tall else (530, H - 88, 220, 74), "DONE", lambda: setattr(self, "scene", "wardrobe"), RED, 30)
 
     def draw_wardrobe(self):
         s = self.screen
@@ -1283,11 +1431,14 @@ class App:
         pygame.draw.rect(s, INK, (112, y - 32, 212, 64), border_radius=14)
         self.put(PEOPLE[name][0], (218, y), 27, "center", big=True, color=CYAN)
         self.button((344, y - 34, 72, 68), ">", lambda: self.change_person(1), "#7d3fa0", 34)
+        see = lambda: setattr(self, "scene", "people")
         if tall:
-            self.put("Choose who plays as " + ("you" if self.person == 0 else f"rival {self.person}"), (218, y + 56), 19, "center", outline=3)
-        # twenty outfits
-        cols, cw, ch = (4, 200, 118) if tall else (5, 164, 98)
-        x0, y0 = (446, 20) if tall else (440, 8)
+            self.button((66, y + 48, 304, 60), f"SEE ALL {len(PEOPLE)}", see, "#c2453a", 24)
+        else:
+            self.button((250, 450, 160, 44), f"SEE ALL {len(PEOPLE)}", see, "#c2453a", 16)
+        # the outfits
+        cols, cw, ch = (4, 200, 101) if tall else (6, 137, 98)
+        x0, y0 = (446, 16) if tall else (440, 8)
         for i, (oid, title, usual) in enumerate(OUTFITS):
             r = pygame.Rect(x0 + i % cols * cw, y0 + i // cols * ch, cw - 8, ch - 8)
             on, hot = oid == outfit, r.collidepoint(self.mouse)
@@ -1301,12 +1452,12 @@ class App:
             peg = self.art.cache[key]
             s.blit(peg, peg.get_rect(center=(r.centerx, r.y + peg.get_height() // 2 + 4)))
             pygame.draw.rect(s, INK, (r.x, r.bottom - 27, r.w, 27), border_radius=8)
-            self.put(title, (r.centerx, r.bottom - 14), 17 if tall else 16, "center", color=GOLD if on else CREAM)
+            self.put(self.short(title, 17 if tall else 14, r.w - 4), (r.centerx, r.bottom - 14), 17 if tall else 14, "center", color=GOLD if on else CREAM)
             if on:
                 pygame.draw.rect(s, GOLD, r, 4, border_radius=10)
             self.buttons.append((r, lambda o=oid: self.dress(outfit=o)))
         # colours
-        y = 636 if tall else 408
+        y = 647 if tall else 408
         size, gap = (54, 66) if tall else (56, 68)
         if tall:
             self.put("COLOUR", (450, y - 14), 20, color=GOLD, outline=3)
@@ -1397,11 +1548,226 @@ class App:
         # the look
         y = top + 406
         self.put("LOOK", (196, y), 25, "midleft", big=True)
-        self.button((450, y - 31, 262, 62), "3D TABLE: " + ("ON" if self.solid else "OFF"), self.toggle_solid, "#17666b", 22)
-        self.button((732, y - 31, 262, 62), "OLD TV: " + ("ON" if self.tv else "OFF"), self.toggle_tv, "#17666b", 22)
+        self.button((330, y - 31, 248, 62), "3D TABLE: " + ("ON" if self.solid else "OFF"), self.toggle_solid, "#17666b", 21)
+        self.button((592, y - 31, 232, 62), "OLD TV: " + ("ON" if self.tv else "OFF"), self.toggle_tv, "#17666b", 21)
+        self.button((838, y - 31, 248, 62), "ONLINE: " + ("ON" if self.is_online() else "OFF"), self.toggle_online,
+                    "#2c7fb0" if self.is_online() else "#5b4030", 21)
         self.button((236, top + 466, 250, 76), "MUSIC", self.open_music, "#7d3fa0", 30)
         self.button((516, top + 466, 250, 76), "SOUND", self.open_sound, "#c2453a", 30)
         self.button((796, top + 466, 250, 76), "DONE", lambda: self.goto(self.back_to), RED, 32)
+
+    # -------------------------------------------------------------- online
+    def is_online(self):
+        return self.settings.get("online") is True
+
+    def toggle_online(self):
+        on = not self.is_online()
+        self.remember(online=on)
+        if on:
+            self.tip = "PLAY ONLINE is on the title screen now", self.now
+        else:
+            self.tip = "Offline: the game never uses the internet", self.now
+            if self.net:                # leaves the table at once
+                self.goto("title")
+
+    def own_relay(self):
+        own = self.settings.get("online_server")
+        return own if isinstance(own, str) and "://" in own else ""
+
+    def open_online(self):
+        self.typed = ""
+        self.goto("online")
+
+    def host_table(self):
+        me, wear = CAST[0], self.art.wear
+        others = [n for n in CAST[1:]] + [n for n in PEOPLE if n not in CAST]
+        self.net = online.Host(me, wear[me], [(n, wear[n]) for n in others[:3]], self.own_relay())
+        self.goto("lobby")
+
+    def join_table(self):
+        if len(self.typed) == 6:
+            self.net = online.Guest(self.typed, CAST[0], self.art.wear[CAST[0]], self.own_relay())
+            self.goto("lobby")
+
+    def leave_table(self):
+        """Back to your own rivals and wardrobe."""
+        net, self.net = self.net, None
+        net.close()
+        self.game = None
+        seat_people(seated(self.settings.get("seats")))
+        self.art.wear = checked(self.settings.get("outfits"))
+        self.art.forget_portraits()
+
+    def sit_down(self, table):
+        """Puts the people at an online table in the seats, in their own clothes."""
+        cast = [who for who, _ in table]
+        wear = {who: tuple(w) for who, w in table}
+        if cast != CAST or any(self.art.wear[n] != w for n, w in wear.items()):
+            seat_people(cast)
+            self.art.wear.update(wear)
+            self.art.forget_portraits()
+
+    net_req, net_n = None, 0            # what the host is asking for right now
+
+    def play_online(self):
+        """Keeps up with the table.  Called every frame while there is one."""
+        net = self.net
+        net.poll()
+        if net.state == "failed" and self.scene != "lobby":
+            why = net.why
+            self.goto("title")
+            self.tip = why, self.now
+            return
+        if net.hosting or not net.waiting_states:
+            return
+        behind = len(net.waiting_states)
+        first = self.game is None
+        if behind > 5 and not first:    # fell behind: skip the show and catch up
+            self.shows, self.show_start, self.act_at = [], None, 0
+        if not first and (self.shows or self.now < self.act_at and behind < 3):
+            return
+        n, hand, game, req = net.next()
+        again = self.game is not None and self.req.type == "game_over"
+        self.sit_down(net.table())
+        self.game = game
+        if first or again:
+            self.open_table()
+            self.net_hand = hand
+        elif hand != self.net_hand:
+            self.net_hand, self.new_hand = hand, True
+        self.net_n, self.net_req = n, req
+        self.request(req)
+
+    def tell_host(self, action):
+        if self.net_req is not self.req or self.req.type not in ("turn", "call") or self.req.seat != 0:
+            return
+        self.net.answer(self.net_n, action)
+        self.net_req, self.riichi_mode, self.advice = None, False, None
+        if action[0] in ("discard", "riichi"):      # don't wait to hear back before moving the tile
+            p, t = self.game.players[0], action[1]
+            p.river.append(engine.RiverTile(t, action[0] == "riichi", t == p.drawn))
+            p.hand.remove(t)
+            p.hand.sort()
+            p.drawn, self.game.last_discard = None, 0
+            self.seen_river += 1
+            self.sounds.play("clack", 0)
+
+    def draw_net(self):
+        """Who we're waiting for, and how long they have."""
+        net, req, text, color = self.net, self.req, None, CREAM
+        if not net.hosting and net.quiet() > 9:
+            text, color = "Trying to reach the host...", PINK
+        elif net.hosting and not net.link.ready:
+            text, color = "Reconnecting...", PINK
+        elif not self.shows and req.type in ("turn", "call"):
+            if self.my_go():
+                left = net.left() if net.hosting else online.LIMIT - (self.now - self.act_at)
+                if left < 16:
+                    text, color = f"Your turn: {max(0, int(left))} seconds", GOLD
+            elif req.seat > 0 and net.humans()[req.seat] and self.now > self.act_at + 1.5:
+                text = f"{NAMES[req.seat]} is thinking..."
+        if text:
+            im = self.art.text(text, 18, color=color)
+            r = im.get_rect(center=(640, 26 if H > 700 else 15)).inflate(36, 12)
+            pygame.draw.rect(self.screen, INK, r, border_radius=r.h // 2)
+            self.screen.blit(im, im.get_rect(center=r.center))
+
+    def real_person(self, seat, x, y):
+        """A green light on the cards of the other real players."""
+        if self.net and seat and len(self.net.humans()) == 4 and self.net.humans()[seat]:
+            pygame.draw.circle(self.screen, INK, (x, y), 9)
+            pygame.draw.circle(self.screen, "#6fe07a", (x, y), 6)
+
+    def draw_online(self):
+        tall = H > 700
+        self.backdrop()
+        top = 150 if tall else 14
+        slab(self.screen, (190, top, 900, 566), (16, 44, 40, 240), GOLD, 30)
+        self.put("PLAY ONLINE", (640, top + 52), 52, "center", big=True, color=GOLD, outline=5, slant=.2)
+        self.put("Play with one, two or three friends. The computer fills empty seats.", (640, top + 108), 21, "center")
+        self.button((250, top + 150, 380, 130), "HOST A GAME", self.host_table, RED, 34)
+        self.button((650, top + 150, 380, 130), "JOIN A GAME", lambda: self.goto("join"), "#2c7fb0", 34)
+        for x, line in ((440, "You get a code to share."), (840, "Type in your friend's code.")):
+            self.put(line, (x, top + 302), 19, "center", color="#cfe6bf")
+        for i, line in enumerate(("Games go through a free public relay, scrambled so nobody else can read them.",
+                                  "No account, no names, no chat. Turn ONLINE off in Settings to stay offline.")):
+            self.put(line, (640, top + 358 + i * 32), 19, "center", color=CYAN)
+        self.button((530, top + 446, 220, 80), "BACK", lambda: self.goto("title"), "#5b4030", 30)
+
+    def type_code(self, c):
+        self.typed = self.typed[:-1] if c == "<" else (self.typed + c)[:6]
+
+    def draw_join(self):
+        s, tall = self.screen, H > 700
+        self.backdrop()
+        top = 110 if tall else 6
+        slab(s, (190, top, 900, 580 if not tall else 700), (16, 44, 40, 240), GOLD, 30)
+        cx = 640 if tall else 445
+        self.put("TYPE THE CODE", (cx, top + 56), 44 if tall else 36, "center", big=True, color=GOLD, outline=5, slant=.2)
+        for i in range(6):
+            r = pygame.Rect(cx - 183 + i * 62, top + 104, 54, 70)
+            pygame.draw.rect(s, INK, r.inflate(6, 6), border_radius=12)
+            pygame.draw.rect(s, "#cfe0c4" if i < len(self.typed) else "#3a7a5c", r, border_radius=9)
+            if i < len(self.typed):
+                self.put(self.typed[i], r.center, 40, "center", big=True, color=INK)
+        kx, ky, kw, kh = (460, top + 200, 116, 86) if tall else (690, top + 40, 112, 112)
+        for i, c in enumerate("123456789<0"):
+            x, y = kx + i % 3 * (kw + 6), ky + i // 3 * (kh + 6)
+            self.button((x, y, kw, kh), c, lambda c=c: self.type_code(c), "#7d3fa0" if c == "<" else "#17666b", 34)
+        x, y = kx + 2 * (kw + 6), ky + 3 * (kh + 6)
+        ok = len(self.typed) == 6
+        self.button((x, y, kw, kh), "JOIN", self.join_table if ok else lambda: None, RED if ok else "#5a6a5e", 28)
+        if tall:
+            self.button((530, top + 590, 220, 76), "BACK", lambda: self.goto("online"), "#5b4030", 28)
+        else:
+            self.put("The player who's hosting has it.", (cx, top + 214), 20, "center", color="#cfe6bf")
+            self.button((335, top + 440, 220, 86), "BACK", lambda: self.goto("online"), "#5b4030", 28)
+
+    def draw_lobby(self):
+        """Who's at the table before the game starts."""
+        s, tall, net = self.screen, H > 700, self.net
+        self.backdrop()
+        if net is None:
+            self.goto("online")
+            return
+        if net.state != "lobby":
+            slab(s, (290, H // 2 - 170, 700, 340), (16, 44, 40, 240), GOLD, 30)
+            bad = net.state == "failed"
+            self.put("NO GAME" if bad else "ONE MOMENT", (640, H // 2 - 100), 48, "center", big=True, color=PINK if bad else GOLD, outline=5, slant=.2)
+            self.put(net.why if bad else "Opening a table" + "." * (1 + int(self.now * 2) % 3) if net.hosting
+                     else "Looking for the game" + "." * (1 + int(self.now * 2) % 3), (640, H // 2 - 20), 22, "center")
+            self.button((530, H // 2 + 50, 220, 80), "BACK", lambda: (self.goto("title"), self.goto("online")), "#5b4030", 28)
+            return
+        self.put("ROOM CODE", (640, 60 if tall else 26), 30 if tall else 22, "center", big=True, outline=4)
+        self.put(" ".join((net.code[:3], net.code[3:])), (640, 130 if tall else 78), 92 if tall else 64, "center", big=True, color=GOLD, outline=7, shadow=PINK)
+        seats, humans = net.table(), net.humans()
+        me = 0 if net.hosting else net.seat
+        w, h, y = 280, (420 if tall else 292), (214 if tall else 126)
+        for i, (who, wear) in enumerate(seats):
+            r = pygame.Rect(640 - 2 * w - 18 + i * (w + 12), y, w, h)
+            label, color = PEOPLE[who]
+            pygame.draw.rect(s, INK, r.inflate(10, 10), border_radius=16)
+            pygame.draw.rect(s, color if humans[i] else "#4a5a50", r, border_radius=12)
+            before, self.art.wear[who] = self.art.wear[who], tuple(wear)
+            if before != tuple(wear):
+                self.art.forget_portraits()
+            size = 300 if tall else 234
+            face = self.art.portrait(who, "happy" if humans[i] else "neutral", size)
+            x = max(0, (face.get_width() - r.w) // 2)
+            s.blit(face, (max(r.x, r.centerx - face.get_width() // 2), r.bottom - size - 56), (x, 0, min(face.get_width(), r.w), size))
+            pygame.draw.rect(s, INK, (r.x, r.bottom - 58, r.w, 58), border_radius=10)
+            self.put("You" if i == me else label, (r.centerx, r.bottom - 40), 25, "center", big=True, color=GOLD if i == me else CREAM)
+            what = "HOST" if i == 0 else "PLAYER" if humans[i] else "computer, until someone joins"
+            self.put(what, (r.centerx, r.bottom - 14), 16, "center", color=CYAN if humans[i] else "#9cc48a")
+        y = 676 if tall else 440
+        if net.hosting:
+            self.put("Tell your friends the code. Start whenever you like.", (640, y), 21, "center", outline=3)
+            self.button((250, y + 34, 300, 88), "SHORT GAME", lambda: self.new_game(1), RED, 28)
+            self.button((570, y + 34, 300, 88), "FULL GAME", lambda: self.new_game(2), "#7d3fa0", 28)
+            self.button((890, y + 34, 160, 88), "LEAVE", lambda: self.goto("title"), "#5b4030", 24)
+        else:
+            self.put("Waiting for the host to start...", (640, y), 24, "center", outline=3)
+            self.button((540, y + 34, 200, 88), "LEAVE", lambda: self.goto("title"), "#5b4030", 26)
 
     def toggle_solid(self):
         self.solid = not self.solid
@@ -1544,7 +1910,7 @@ class App:
     def draw_song_note(self):
         """The name of a new song slides in for a few seconds."""
         t = self.now - self.music.changed
-        if not (self.music.on and self.music.current and 0 <= t < 4.2) or self.scene in ("splash", "cover", "music") \
+        if not (self.music.on and self.music.current and 0 <= t < 4.2) or self.scene in ("splash", "cover", "music", "lobby") \
                 or H < 700 and self.scene != "game":    # a phone has no room to spare elsewhere
             return
         name = "♪ " + self.short(self.music.current[0], 19, 330)
@@ -1878,6 +2244,7 @@ class App:
         pygame.draw.polygon(s, INK, [(x + 5, y + 166), (x + 230, y + 166), (x + 226, y + 218), (x + 1, y + 218)])
         pygame.draw.polygon(s, GOLD if up else CREAM, [(x + 18, y), (x + 244, y), (x + 226, y + 222), (x, y + 222)], 3)
         self.put(NAMES[seat], (x + 16, y + 168), 20, big=True)
+        self.real_person(seat, x + 28, y + 18)
         wind = R.WIND_NAMES[g.seat_wind(seat) - 27] + (" (dealer)" if seat == g.dealer else "")
         self.put(wind, (x + 16, y + 195), 14, color=GOLD if seat == g.dealer else "#cfe6bf")
         self.put(f"{p.score:,}", (x + 218, y + 180), 22, "midright", color=GOLD)
@@ -2196,6 +2563,8 @@ class App:
         res = self.req.result
         if self.win_page + 1 < len(res.get("wins", [])):
             self.win_page += 1
+        elif self.net and not self.net.hosting:
+            self.tip = "The host deals the next hand", self.now
         else:
             self.answer(None)
 
@@ -2339,12 +2708,14 @@ class App:
                 self.answer(("pass",))
             elif self.riichi_mode:
                 self.toggle_riichi()
-        elif self.scene == "gallery":
+        elif self.scene in ("gallery", "online", "lobby"):
             self.goto("title")
+        elif self.scene == "join":
+            self.goto("online")
         elif self.scene in ("sound", "music"):
             self.scene = "settings"
         elif self.scene != "title":
-            self.scene = self.back_to
+            self.scene = self.back_to if self.scene != "people" else "wardrobe"
 
     def pad_page(self, way):
         """The shoulder buttons."""
@@ -2390,7 +2761,7 @@ class App:
                 if label in self.named:
                     return self.named[label]
             return None
-        return next((self.named[n] for n in ("SHORT GAME", "RESUME", "DONE", "BACK") if n in self.named), None)
+        return next((self.named[n] for n in ("PLAY ONLINE", "HOST A GAME", "SHORT GAME", "RESUME", "5", "DONE", "BACK", "LEAVE") if n in self.named), None)
 
     def find_focus(self):
         """Keeps the highlight on something that can be pressed."""
@@ -2472,8 +2843,9 @@ class App:
                 pygame.draw.rect(self.full, INK, r.inflate(4, 4), 9, border_radius=14)
                 pygame.draw.rect(self.full, pygame.Color(CYAN).lerp("white", wave), r, 5, border_radius=12)
         # the controller help shows anywhere, the name of a new place only at the table
-        if self.tip and 0 <= self.now - self.tip[1] < (5 if self.tip[0] == self.PAD_HELP else 2.5) and (
-                self.scene == "game" or self.tip[0] == self.PAD_HELP and self.scene != "splash"):
+        place = self.tip and self.tip[0] in LABELS.values()
+        if self.tip and 0 <= self.now - self.tip[1] < (2.5 if place else 5) and (
+                self.scene == "game" or not place and self.scene != "splash"):
             w = self.art.font(19).size(self.tip[0])[0] + 56
             r = pygame.Rect(640 - w // 2, 52 if H > 700 else 4, w, 44)    # never over your tiles
             slab(self.screen, r, "#17322c", CYAN, 10)
@@ -2551,13 +2923,26 @@ class App:
             self.mouse_down((0, 0))
         elif k in ARROWS and self.scene != "gallery":   # arrow keys work like a controller
             self.pad(ARROWS[k])
-        elif k == pygame.K_RETURN and self.pad_on and self.scene != "gallery":
+        elif k == pygame.K_RETURN and self.pad_on and self.scene != "gallery" \
+                and not (self.scene == "join" and len(self.typed) == 6):
             self.pad("a")
         elif self.scene == "gallery":
             if k in (pygame.K_LEFT, pygame.K_RIGHT):
                 self.turn_page(1 if k == pygame.K_RIGHT else -1)
             elif k == pygame.K_ESCAPE:
                 self.goto("title")
+        elif self.scene == "join" and pygame.K_0 <= k <= pygame.K_9:
+            self.type_code(chr(k))
+        elif self.scene == "join" and pygame.K_KP_1 <= k <= pygame.K_KP_0:
+            self.type_code("1234567890"[k - pygame.K_KP_1])
+        elif self.scene == "join" and k in (pygame.K_BACKSPACE, pygame.K_DELETE):
+            self.type_code("<")
+        elif self.scene == "join" and k in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.join_table()
+        elif self.scene in ("join", "online", "lobby") and k == pygame.K_ESCAPE:
+            self.pad_back()
+        elif self.scene == "people" and k == pygame.K_ESCAPE:
+            self.scene = "wardrobe"
         elif self.scene in ("sound", "music") and k == pygame.K_ESCAPE:
             self.scene = "settings"
         elif self.scene in ("tiles", "wardrobe", "settings", "places") and k == pygame.K_ESCAPE:
@@ -2642,6 +3027,9 @@ class App:
             self.update()
             self.draw()
             self.present()
+        if self.net:
+            self.net.close()            # lets the others know
+            time.sleep(.15)
         pygame.quit()
 
 
@@ -2662,17 +3050,18 @@ class Demo:
     """The launcher's preview.  It isn't a film: a second copy of the game plays itself,
     so it always shows the real thing."""
     # length, who sits down, places, designs, what to show, caption
-    REEL = [(6.4, ("you", "maya", "julian", "kaede"), ("castle", "ramen", "reef", "space"), ("classic",), "table",
+    REEL = [(6.4, ("you", "imani", "miguel", "amihan"), ("castle", "ramen", "reef", "space"), ("classic",), "table",
              f"PLAY IN {len(PLACES)} PLACES"),
-            (1.7, ("you", "maya", "julian", "kaede"), ("fest",), ("classic",), ("Riichi", 1), "NEW: MAYA"),
-            (5.6, ("maya", "julian", "goro", "reika"), ("moon",), ("ocean", "gold", "candy", "space"), "table",
+            (1.7, ("you", "imani", "julian", "kaede"), ("fest",), ("classic",), ("Riichi", 1), "NEW: IMANI"),
+            (5.6, ("terrence", "ligaya", "ramon", "nia"), ("moon",), ("ocean", "gold", "candy", "space"), "table",
              "16 TILE DESIGNS"),
-            (1.7, ("maya", "you", "julian", "reika"), ("maple",), ("classic",), ("Ron", 2), "NEW: JULIAN"),
-            (6.0, ("julian", "maya", "goro", "you"), ("sakura",), ("classic",), "clothes", "6 CHARACTERS, 20 OUTFITS"),
-            (5.0, ("julian", "reika", "kaede", "maya"), ("aurora", "jazz"), ("classic", "ice"), "table",
+            (1.7, ("maya", "you", "miguel", "reika"), ("maple",), ("classic",), ("Ron", 2), "NEW: MIGUEL"),
+            (6.0, ("julian", "maya", "goro", "you"), ("sakura",), ("classic",), "clothes",
+             f"{len(PEOPLE)} CHARACTERS, {len(OUTFITS)} OUTFITS"),
+            (5.0, ("dante", "tala", "paolo", "simone"), ("aurora", "jazz"), ("classic", "ice"), "table",
              "RIICHI IN 3D")]
-    CLOTHES = [("julian", "varsity", 0), ("maya", "overalls", 0), ("goro", "royal", 0), ("reika", "kimono", 3),
-               ("julian", "tux", 0), ("maya", "dress", 8), ("kaede", "puffer", 5), ("you", "dashiki", 0)]
+    CLOTHES = [("terrence", "track", 0), ("amihan", "terno", 0), ("ramon", "barong", 0), ("nia", "kimono", 3),
+               ("dante", "tux", 0), ("tala", "varsity", 8), ("ligaya", "puffer", 5), ("andre", "royal", 0)]
 
     def __init__(self, app):
         self.app, self.part, self.start, self.last = app, -1, -99, app.now

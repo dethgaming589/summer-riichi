@@ -1,4 +1,10 @@
-"""The computer players.  They only look at what a real player could see."""
+"""The coach and the rivals.  They only look at what a real player could see.
+
+The coach always gives its best answer.  The rivals think the same way but slip up now and
+then, so that somebody who follows the coach comes first in about 60% of games.
+"""
+import random
+
 import rules as R
 from rules import kind
 
@@ -124,6 +130,25 @@ def rate_discards(game, seat, tiles):
         out.append((t, sh, useful, score))
     out.sort(key=lambda r: -r[3])
     return out
+
+
+# how often a rival slips up, by the number of rounds in the game (measured over thousands of games)
+SLIPS = {1: .32, 2: .26}
+
+
+def rival(game, req, slip=None):
+    """A rival's move: usually the best one, sometimes a human mistake.  They never miss a win."""
+    slip = SLIPS.get(game.rounds, SLIPS[1]) if slip is None else slip
+    best = choose(game, req)
+    if best[0] in ("tsumo", "ron") or random.random() >= slip:
+        return best
+    if req.type == "call":              # didn't notice the tile
+        return ("pass",)
+    tiles = req.options["discard"]
+    if best[0] in ("ankan", "kakan", "kyuushu") or len(tiles) == 1:
+        return best
+    others = rate_discards(game, req.seat, tiles)[1:6]      # a tempting tile, but the wrong one
+    return ("discard", random.choice(others)[0]) if others else best
 
 
 def choose(game, req):

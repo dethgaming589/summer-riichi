@@ -11,6 +11,7 @@ OUTFITS = [
     ("track", "Tracksuit", "#1f9a5c"), ("tux", "Tuxedo", "#2a2834"),
     ("happi", "Festival Happi", "#2a5cb8"), ("puffer", "Puffer Jacket", "#e0582c"),
     ("flannel", "Flannel Shirt", "#b83434"), ("royal", "Royal Robe", "#8a2a8c"),
+    ("barong", "Barong", "#efe0bc"), ("terno", "Terno Gown", "#d84a86"),
 ]
 USUAL = {o[0]: o[2] for o in OUTFITS}
 # the first choice means "the outfit's usual colour"
@@ -18,11 +19,19 @@ COLOURS = [None, "#d8323c", "#f07a28", "#f2c23c", "#3fae5a", "#22a0a0", "#3a78e0
            "#f078b0", "#4a4654", "#f4f1ec", "#8a5a34"]
 # what each character wears until you change it: (outfit, colour number)
 DEFAULTS = {"you": ("bomber", 0), "reika": ("dress", 0), "goro": ("aloha", 0), "kaede": ("sailor", 0),
-            "julian": ("varsity", 0), "maya": ("overalls", 0)}
-BODY = {"you": "wide", "goro": "wide", "reika": "slim", "kaede": "slim", "julian": "wide", "maya": "slim"}
+            "julian": ("varsity", 0), "maya": ("overalls", 0),
+            "terrence": ("track", 0), "imani": ("dashiki", 0), "andre": ("hoodie", 0), "nia": ("jersey", 0),
+            "dante": ("puffer", 0), "simone": ("turtle", 0), "miguel": ("leather", 0), "amihan": ("terno", 0),
+            "ramon": ("barong", 0), "ligaya": ("tee", 0), "paolo": ("flannel", 0), "tala": ("happi", 0)}
+WOMEN = "reika", "kaede", "maya", "imani", "nia", "simone", "amihan", "ligaya", "tala"
+BODY = {name: "slim" if name in WOMEN else "wide" for name in DEFAULTS}
 # everyone who can sit at the table: name and card colour
 PEOPLE = {"you": ("Marcus", "#2c7fb0"), "reika": ("Reika", "#7d4fa8"), "goro": ("Goro", "#c2453a"),
-          "kaede": ("Kaede", "#e07a2c"), "julian": ("Julian", "#2f8f5f"), "maya": ("Maya", "#c23f7c")}
+          "kaede": ("Kaede", "#e07a2c"), "julian": ("Julian", "#2f8f5f"), "maya": ("Maya", "#c23f7c"),
+          "terrence": ("Terrence", "#b8862c"), "imani": ("Imani", "#c8582c"), "andre": ("Andre", "#3f6ab8"),
+          "nia": ("Nia", "#2c9a9a"), "dante": ("Dante", "#5a7a34"), "simone": ("Simone", "#a83c6c"),
+          "miguel": ("Miguel", "#3858a8"), "amihan": ("Amihan", "#2f9a7c"), "ramon": ("Ramon", "#8a5a34"),
+          "ligaya": ("Ligaya", "#d8703c"), "paolo": ("Paolo", "#4c8a4c"), "tala": ("Tala", "#6a4cb8")}
 SEATS = ["you", "reika", "goro", "kaede"]     # who sits where to begin with
 
 

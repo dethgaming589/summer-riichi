@@ -322,6 +322,9 @@ class songs:
         return json.loads(J.songMine())
 
 
+_module("net",      # the connection for online games lives in the page
+        open=lambda url: J.netOpen(url), close=lambda: J.netClose(), state=lambda: J.netState(),
+        send=lambda data: J.netSend(data), read=lambda: bytes(J.netRead().to_py()))
 _module("mixer", init=nothing, quit=nothing,
         play_at=lambda sound, volume, seat, mode: J.play(sound.id, volume, seat, mode),
         get_init=lambda: (RATE, -16, 1), Sound=Sound)

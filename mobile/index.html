@@ -20,7 +20,15 @@ const mk = (w,h) => { const c = document.createElement('canvas'); c.width = w; c
 const probe = mk(1,1).getContext('2d'); const fm = {}, wd = {};
 const begin = (c, col) => { if (col === 'erase') { c.globalCompositeOperation = 'destination-out'; col = '#000'; } c.fillStyle = c.strokeStyle = col; };
 const end = c => { c.globalCompositeOperation = 'source-over'; };
+let net = null;     // online games: one WebSocket to a relay, opened only when you play online
 window.riichi = {
+  netOpen(url){ window.riichi.netClose(); const n={state:'opening',got:[]}; net=n;
+    try { const w=new WebSocket(url,['mqtt']); n.ws=w; w.binaryType='arraybuffer'; w.onopen=()=>{ n.state='open'; }; w.onclose=w.onerror=()=>{ n.state='closed'; };
+      w.onmessage=e=>{ if(e.data instanceof ArrayBuffer) n.got.push(new Uint8Array(e.data)); }; } catch(e){ n.state='closed'; } },
+  netClose(){ if(net&&net.ws) try { net.ws.close(); } catch(e){} net=null; },
+  netState(){ return net ? net.state : 'closed'; },
+  netSend(d){ const b=d.toJs?d.toJs():d; if(net&&net.state==='open') net.ws.send(b.slice()); if(d.destroy) d.destroy(); },
+  netRead(){ const g=net?net.got.splice(0):[]; const out=new Uint8Array(g.reduce((n,a)=>n+a.length,0)); let i=0; for(const a of g){ out.set(a,i); i+=a.length; } return out; },
   load(){ try { return localStorage.getItem('summer-riichi') || '{}'; } catch(e) { return '{}'; } },
   save(t){ try { localStorage.setItem('summer-riichi', t); } catch(e) {} },
   canvas(w,h,alpha,q){ const c = mk(Math.ceil(w*q),Math.ceil(h*q)); if(!alpha){ const x=c.getContext('2d'); x.fillStyle='#000'; x.fillRect(0,0,c.width,c.height);} return c; },
@@ -143,7 +151,7 @@ const say = t => { document.getElementById('msg').textContent = t; };
 async function start(){
   const list = await (await fetch('game/files.json')).json();
   const py = loadPyodide({indexURL:'pyodide/'});
-  const load = list.images.map(async f => { const i=new Image(); i.src='game/'+f; if(f.startsWith('scenes/')) await new Promise((ok,no)=>{ i.onload=ok; i.onerror=no; }); else await i.decode(); imgs[f]=i; });
+  const load = list.images.map(async f => { const i=new Image(); i.src='game/'+f; if(f.startsWith('scenes/')||/_(back|neutral|fierce|happy|cut)\.png$/.test(f)) await new Promise((ok,no)=>{ i.onload=ok; i.onerror=no; }); else await i.decode(); imgs[f]=i; });
   await Promise.all([...load, document.fonts.load('20px Dela','A深'), document.fonts.load('20px Mplus','A第')]);
   for(const n of ['fsr_easu','fsr_rcas','nis','show']) shaders[n] = await (await fetch('game/shaders/'+n+'.glsl')).text();
   shaders.nis_filters = await (await fetch('game/shaders/nis_filters.json')).json();

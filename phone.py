@@ -30,8 +30,7 @@ class PhoneApp(App):
     throw = 200, 310
     video = pygame.Rect(350, 124, 580, 268)
     logo = (640, 30, 40), (640, 82, 52)
-    crowd = tuple((name, -4 + i * 212, 370, 268, mood) for i, (name, mood) in enumerate((
-        ("goro", "fierce"), ("you", "fierce"), ("julian", "happy"), ("maya", "happy"), ("reika", "neutral"), ("kaede", "happy"))))
+    crowd = tuple((-4 + i * 212, 370, 268) for i in range(6))
 
     def __init__(self, *args, **kw):
         super().__init__(*args, **kw)
@@ -56,10 +55,13 @@ class PhoneApp(App):
         self.put("SUMMER", (640, 66), 78, "center", big=True, color=GOLD, outline=6, slant=.22, edge=INK, shadow=PINK)
         self.put("RIICHI", (640, 158), 98, "center", big=True, color=CREAM, outline=7, slant=.22,
                  edge="#a01848", shadow=INK)
-        for i, (label, act) in enumerate((("SHORT GAME", lambda: self.new_game(1)),
-                                          ("FULL GAME", lambda: self.new_game(2)),
-                                          ("HOW TO PLAY", lambda: self.goto("help")))):
-            self.button((470, 240 + i * 112, 340, 94), label, act, (RED, "#7d3fa0", "#17666b")[i], 32)
+        choices = [("SHORT GAME", lambda: self.new_game(1), RED), ("FULL GAME", lambda: self.new_game(2), "#7d3fa0"),
+                   ("HOW TO PLAY", lambda: self.goto("help"), "#17666b")]
+        if self.is_online():
+            choices.insert(0, ("PLAY ONLINE", self.open_online, "#2c7fb0"))
+        step = 112 if len(choices) < 4 else 87
+        for i, (label, act, color) in enumerate(choices):
+            self.button((470, 240 + i * step, 340, step - 13), label, act, color, 32)
         self.draw_gallery_button()
 
     def draw_centre(self):
@@ -171,6 +173,7 @@ class PhoneApp(App):
         pygame.draw.polygon(s, GOLD if up else CREAM,
                             [(x + 12, y), (x + 256, y), (x + 244, y + 100), (x, y + 100)], 3)
         self.put(NAMES[seat], (x + 134, y + 8), 21, big=True)
+        self.real_person(seat, x + 26, y + 16)
         wind = "Dealer" if seat == g.dealer else R.WIND_NAMES[g.seat_wind(seat) - 27]
         self.put(wind, (x + 134, y + 38), 17, color=GOLD if seat == g.dealer else "#cfe6bf")
         self.put(f"{p.score:,}", (x + 130, y + 62), 25, color=GOLD)
@@ -595,7 +598,8 @@ class PhoneApp(App):
         """The phone's back button.  Returns False when the app should close."""
         if self.scene in ("splash", "cover", "title"):
             return False
-        self.goto({"game": "pause", "pause": "game", "gallery": "title", "sound": "settings", "music": "settings"}.get(self.scene, self.back_to))
+        self.goto({"game": "pause", "pause": "game", "gallery": "title", "sound": "settings", "music": "settings", "people": "wardrobe", "online": "title",
+                   "lobby": "title", "join": "online"}.get(self.scene, self.back_to))
         return True
 
 

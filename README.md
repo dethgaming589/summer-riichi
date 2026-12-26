@@ -1,6 +1,6 @@
 # Summer Riichi
 
-Riichi mahjong for one player against three computer rivals, drawn like an early-90s TV anime. By **dethdatgamer**, written in Python with pygame.
+Riichi mahjong drawn like an early-90s TV anime. Play against three computer rivals, or online with friends. By **dethdatgamer**, written in Python with pygame.
 
 ![Summer Riichi](gallery/1-cover.jpg)
 
@@ -22,6 +22,10 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 |---|---|
 | ![Places](media/places.jpg) | ![Phone version](media/phone.jpg) |
 
+| 18 characters | Play online with friends |
+|---|---|
+| ![Pick a character](media/people.jpg) | ![An online table](media/online.jpg) |
+
 | Lofi music, or your own | Outfits |
 |---|---|
 | ![Music player](media/music.jpg) | ![Characters and outfits](media/outfits.jpg) |
@@ -37,8 +41,9 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 ## About the game
 
 - Full riichi rules: riichi, pon, chi, kan, furiten, dora, red fives and every standard yaku
-- Six characters, Marcus, Reika, Goro, Kaede, Julian and Maya, each with their own lines. Pick who you play as and who you play against
-- A coach that suggests a move and says why, for anyone still learning
+- 18 characters, nine men and nine women, each with their own lines. Pick who you play as and who you play against
+- Online games with one to three friends, using a six-digit code. Turn it on or off in Settings
+- A coach that suggests a move and says why. Follow it every time and you'll finish first in about 6 games out of 10
 - A 3D table: solid tiles in perspective, standing hands, shadows, and discards that fly in (or switch back to the flat view)
 - Anime cut-ins, yellow subtitles and an episode card before every hand
 - Short games (East only) or full games (East and South)
@@ -46,14 +51,14 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 - A launcher screen where the game plays itself as a live preview
 - A DETH MEDIA splash where a ninja summons the words at the moonlit pond
 - 16 tile designs, including big easy-to-read numbers
-- A wardrobe: 20 outfits in 12 colours for every character
+- A wardrobe: 22 outfits in 12 colours for every character
 - 23 original lofi tracks, plus a player for your own songs
 - Fills any screen from edge to edge: widescreen, ultrawide, tablets and phones, with no black bars
 - Plays with a game controller, mouse, keyboard or touch
 - Volume, resolution (1920 x 1080 and up to 4K) and full screen settings
 - AMD FSR 1 and NVIDIA Image Scaling for sharp big screens. Both run on AMD, Intel and NVIDIA graphics
 - Speaker, 3D headphone and 5.1 surround sound, with a choice of output device
-- Works offline on Linux, Windows and Android
+- Works on Linux, Windows and Android. Everything except online games works without the internet
 
 ## Install on Linux
 
@@ -134,6 +139,28 @@ Open **Settings**, then **Music**. Choose LOFI, MY MUSIC or BOTH, set the music 
 
 MP3, OGG, OPUS, FLAC and WAV work. Songs from streaming apps like Spotify are locked and won't play. Your songs stay on your device.
 
+## Playing online
+
+1. Open **Settings** and switch **ONLINE** on. **PLAY ONLINE** appears on the title screen.
+2. One player chooses **HOST A GAME** and tells the others the six-digit code.
+3. The others choose **JOIN A GAME** and type it in. Linux, Windows and Android can all play together.
+4. The host starts the game whenever they like. The computer plays any empty seats.
+
+You have 40 seconds for each move, then the computer makes it for you. If somebody leaves or loses their connection, the computer plays for them; they can type the code again to take their seat back. If the host leaves, the game ends. Everyone needs the same version of the game.
+
+**What gets sent:** the moves, and which character and outfit you picked. No name, no account, no chat. Games pass through a free public relay run by HiveMQ or EMQX, which can see your internet address, as any server can. Everything after the first hello is encrypted between the host and each guest, and guests are only sent tiles they're allowed to see. The host's own game deals the tiles, so play with people you trust. Anyone who guesses the code can join, so share it only with friends.
+
+**With ONLINE off** the game makes no connections at all.
+
+**Your own relay:** the free relays are public test servers, so they can be busy or down. Any MQTT server works instead. Close the game and add `"online_server": "mqtts://your.server:8883"` to its settings file: `~/.config/summer-riichi.json` on Linux, `%APPDATA%\summer-riichi.json` on Windows. Everybody at the table needs the same line.
+
+## Characters
+
+| | Men | Women |
+|---|---|---|
+| Black and mixed | Marcus, Goro, Julian, Terrence, Andre, Dante | Reika, Kaede, Maya, Imani, Nia, Simone |
+| Filipino | Miguel, Ramon, Paolo | Amihan, Ligaya, Tala |
+
 ## Rules used
 
 25,000 points each, 30,000 needed to finish. Red fives, open tanyao, ippatsu, ura and kan dora,
@@ -143,7 +170,7 @@ Not included: pao (liability payments), and ron on a closed kan for thirteen orp
 
 ## About the source code
 
-About 5,700 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
+About 6,700 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
 
 ```
 rules.py  ->  engine.py  ->  main.py  ->  phone.py
@@ -156,8 +183,9 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 |---|---|
 | `rules.py` | Tiles, how far a hand is from winning, yaku, fu and points |
 | `engine.py` | Deals and runs a game: turns, calls, furiten, draws and payments |
-| `ai.py` | The computer players and the coach. They only use what a real player could see |
+| `ai.py` | The computer players and the coach. They only use what a real player could see. `SLIPS` sets how often rivals make a mistake |
 | `main.py` | The window: drawing, sounds, buttons, cut-ins and the menu |
+| `online.py` | Online games: the relay connection, encryption, rooms, and what each player is sent |
 | `music.py` | The music player: the lofi tracks and your own songs |
 | `pads.py` | Game controllers |
 | `phone.py` | The wide phone layout. Run it on a computer to preview it |
@@ -176,6 +204,10 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 | `media/` | The preview pictures and video on this page |
 
 **How a game runs:** `Game.run()` in `engine.py` pauses whenever somebody has to choose, and hands out a list of legal moves. The window answers for you and `ai.py` answers for the rivals, so everyone plays by the same rules.
+
+**How online games work:** the host's game runs exactly as it does offline. After every move, `online.py` sends each guest the table as seen from their seat, and a guest's move is checked against the list of legal moves before it's used. The connection is a small MQTT client written with Python's standard library.
+
+**How hard it is:** the coach and the rivals think the same way, but rivals make a poor choice about 3 times in 10. In 1,400 simulated short games, always following the coach came first 61% of the time. Nobody's tiles are fixed. Raise `SLIPS` in `ai.py` for an easier game, or set it to 0 for the hardest.
 
 **How the sounds work:** apart from the music there are no sound files. `main.py` makes every effect from simple waves when the game starts, then places it on the side of the table it came from. The surround and headphone mixes are the game's own; it does not contain any Dolby software.
 
