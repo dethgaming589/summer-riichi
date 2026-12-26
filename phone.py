@@ -1,0 +1,549 @@
+#!/usr/bin/env python3
+"""The phone version: the same game on a wide screen with big, tappable tiles.
+
+Run it on a computer with  python phone.py  to preview what the phone shows.
+"""
+import math
+import random
+
+import pygame
+
+import main
+import table3d
+import upscale
+import rules as R
+from main import (App, CAST, COLORS, CREAM, CYAN, GOLD, GREEN, INK, KANA, NAMES, PINK, RED,
+                  rotate, slab)
+from rules import kind, tile_name
+from yaku import YAKU, english
+
+main.H = 592                            # a wide screen instead of 4:3
+main.CY = 226
+W, H, CX, CY = main.W, main.H, main.CX, main.CY
+TW, TH = 40, 53                         # river tiles
+HAND = 84                               # width of the tiles in your hand
+
+
+class PhoneApp(App):
+    camera = table3d.Camera(640, 222, 32, 1300, 1255)
+    board = 352, 148
+    throw = 200, 310
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        for name in ("cover", "title", "table", "table3d", "tv"):
+            self.art.img[name] = self.art.img[name + "_phone"]
+        self.picked = None              # tap once to lift a tile, again to discard
+
+    def request(self, req):
+        self.picked = None
+        super().request(req)
+
+    # -------------------------------------------------------------- scenes
+    def draw_title(self):
+        s = self.screen
+        s.blit(self.art.img["title"], (0, 0))
+        bob = lambda i: int(3 * math.sin(int(self.now * 8) / 8 * 1.6 + i))
+        for seat, x, size, mood in ((2, -30, 400, "fierce"), (0, 150, 380, "fierce"),
+                                    (1, 775, 400, "neutral"), (3, 985, 380, "happy")):
+            s.blit(self.art.portrait(CAST[seat], mood, size), (x, H - size + 14 + bob(x)))
+        self.put("SUMMER", (640, 66), 78, "center", big=True, color=GOLD, outline=6, slant=.22, edge=INK, shadow=PINK)
+        self.put("RIICHI", (640, 158), 98, "center", big=True, color=CREAM, outline=7, slant=.22,
+                 edge="#a01848", shadow=INK)
+        for i, (label, act) in enumerate((("SHORT GAME", lambda: self.new_game(1)),
+                                          ("FULL GAME", lambda: self.new_game(2)),
+                                          ("HOW TO PLAY", lambda: self.goto("help")))):
+            self.button((470, 240 + i * 112, 340, 94), label, act, (RED, "#7d3fa0", "#17666b")[i], 32)
+        self.draw_gallery_button()
+
+    def draw_centre(self):
+        g, s = self.game, self.screen
+        cx, cy = self.centre_at
+        box = pygame.Rect(0, 0, 352, 148)
+        box.center = cx, cy
+        pygame.draw.rect(s, INK, box.inflate(8, 8), border_radius=14)
+        pygame.draw.rect(s, "#1d4a40", box, border_radius=10)
+        self.put(g.round_name, (cx, cy - 22), 28, "center", big=True, color=GOLD)
+        self.put(f"{len(g.live)} left   Bets {g.sticks}   Honba {g.honba}", (cx, cy + 14), 18, "center")
+        for seat, p in enumerate(g.players):
+            up = g.turn == seat and not self.shows
+            wind = R.WIND_NAMES[g.seat_wind(seat) - 27][0]
+            t = self.art.text(f"{wind} {p.score}", 22, color=GOLD if up else CREAM)
+            t = pygame.transform.rotate(t, 90 * seat)
+            side = seat % 2
+            x, y = rotate(0, 150 if side else 53, seat)
+            s.blit(t, t.get_rect(center=(cx + x, cy + y)))
+            edge = 172 if side else 70
+            bw, bh = (6, 120) if side else (150, 6)
+            if up and int(self.now * 4) % 2:
+                x, y = rotate(0, edge, seat)
+                pygame.draw.rect(s, PINK, (cx + x - bw // 2, cy + y - bh // 2, bw, bh), border_radius=3)
+            elif p.riichi:
+                x, y = rotate(0, edge, seat)
+                r = pygame.Rect(0, 0, bw, bh)
+                r.center = cx + x, cy + y
+                pygame.draw.rect(s, CREAM, r, border_radius=3)
+                pygame.draw.circle(s, RED, r.center, 4)
+
+    def draw_side(self, seat):
+        p = self.game.players[seat]
+        side = seat % 2
+        shown = [r for r in p.river if not r.called]
+        gone = next((i for i, r in enumerate(p.river) if r.riichi and r.called), None)
+        turned = next((r for r in shown if r.riichi), None)
+        if gone is not None:
+            turned = next((r for r in p.river[gone:] if not r.called), None)
+        start = (194 if side else 86) if self.solid else (189 if side else 80)  # rivers: two rows of nine
+        x, r = 0, None
+        for i, rt in enumerate(shown):
+            if i in (0, 9):
+                x, row = -TW * 4.5, i // 9
+            sideways = rt is turned
+            tw = TH if sideways else TW
+            r = self.table_tile(rt.tile, x + tw / 2, start + TH / 2 + row * (TH + 1), seat, TW, sideways,
+                                tag=(seat, i, rt.tile))
+            x += tw
+        if r and self.game.last_discard == seat and p.river and not p.river[-1].called \
+                and self.req.type in ("turn", "call"):
+            self.marks.append(r)
+        if seat == 0:
+            return
+        res = self.req.result if self.req.type == "hand_over" and not self.shows else None
+        show = res and (any(v["seat"] == seat for v in res.get("wins", []))
+                        or res.get("tenpai", [0] * 4)[seat])
+        w, depth = 24, (322 if side else 203) if self.solid else (315 if side else 206)
+        x = -215 if side else -260
+        for t in p.hand:
+            self.table_tile(t if show else None, x + (5 if t == p.drawn else 0) + w / 2, depth, seat, w, stand=not show)
+            x += w + 1
+        x = 215 if side else 260
+        mw = 28
+        for m in p.melds:
+            for tile, sideways in reversed(self.meld_layout(m, seat)):
+                tw = 37 if sideways else mw
+                self.table_tile(tile, x - tw / 2, depth - 2 + (4 if sideways else 0), seat, mw, sideways)
+                x -= tw + 1
+            x -= 5
+
+    def draw_cards(self):
+        g, s = self.game, self.screen
+        slab(s, (6, 6, 256, 92), (16, 44, 40, 225), GOLD)
+        self.put("DORA", (30, 10), 16, color=GOLD)
+        for i in range(5):
+            t = g.indicators[i] if i < len(g.indicators) else None
+            self.stand(t, 30, (24 + i * 32, 38 if self.solid else 34))
+        for i, k in enumerate(dict.fromkeys(g.dora)):
+            if i < 2:                   # the actual bonus tiles
+                s.blit(self.art.tile(k * 4 + 1, 36, 0, True), (206 - i * 18, 26))
+        for seat, x, y in ((3, 6, 106), (0, 6, 214), (2, 1018, 6), (1, 1018, 114)):
+            p = g.players[seat]
+            up = g.turn == seat
+            card = pygame.Surface((256, 100), pygame.SRCALPHA)
+            card.fill(COLORS[seat])
+            if up:
+                for i in range(9):
+                    a = i * math.tau / 9 + int(self.now * 6) / 40
+                    pygame.draw.polygon(card, GOLD, [
+                        (62, 50), (62 + 200 * math.cos(a), 50 + 200 * math.sin(a)),
+                        (62 + 200 * math.cos(a + .16), 50 + 200 * math.sin(a + .16))])
+            mood = self.moods.get(seat, "fierce" if p.riichi else "neutral")
+            card.blit(self.art.portrait(CAST[seat], mood, 134), (8, -4))
+            pygame.draw.polygon(card, INK, [(126, 0), (256, 0), (256, 100), (112, 100)])
+            for corner in ([(0, 0), (12, 0), (0, 100)], [(256, 0), (256, 100), (244, 100)]):
+                pygame.draw.polygon(card, (0, 0, 0, 0), corner)
+            s.blit(card, (x, y))
+            pygame.draw.polygon(s, GOLD if up else CREAM,
+                                [(x + 12, y), (x + 256, y), (x + 244, y + 100), (x, y + 100)], 3)
+            self.put(NAMES[seat], (x + 134, y + 8), 21, big=True)
+            wind = "Dealer" if seat == g.dealer else R.WIND_NAMES[g.seat_wind(seat) - 27]
+            self.put(wind, (x + 134, y + 38), 17, color=GOLD if seat == g.dealer else "#cfe6bf")
+            self.put(f"{p.score:,}", (x + 130, y + 62), 25, color=GOLD)
+            if p.riichi:
+                self.put("RIICHI!", (x + 62, y + 84), 20, "center", big=True, outline=3, edge=RED, slant=.2)
+        for i, (label, on, act) in enumerate((
+                ("Coach", self.coach, self.toggle_coach), ("No calls", self.no_calls, self.toggle_calls),
+                ("Yaku", None, self.show_yaku), ("Menu", None, lambda: self.goto("pause")))):
+            r = pygame.Rect(1018 + i % 2 * 130, 224 + i // 2 * 66, 124, 58)
+            slab(s, r, "#1d4a40", CYAN if on else "#9cc48a", 10)
+            self.put(label, (r.centerx, r.centery - (9 if on is not None else 0)), 21, "center", color=CYAN if on else CREAM)
+            if on is not None:
+                self.put("on" if on else "off", (r.centerx, r.centery + 14), 15, "center", color=CYAN if on else "#8fb09a")
+            self.buttons.append((r, act))
+
+    def show_yaku(self):
+        self.goto("help")
+        self.page = 1
+
+    def draw(self):
+        if self.scene != "pause":
+            super().draw()
+            return
+        self.buttons = []
+        self.screen.blit(self.art.img["title"], (0, 0))
+        self.put("PAUSED", (640, 90), 70, "center", big=True, color=GOLD, outline=6, slant=.2)
+        for i, (label, act) in enumerate((
+                ("RESUME", lambda: self.goto("game")), ("CHARACTERS", lambda: self.goto("wardrobe")),
+                ("TILES", lambda: self.goto("tiles")), ("SETTINGS", lambda: self.goto("settings")),
+                ("QUIT TO TITLE", lambda: self.goto("title")))):
+            x, y = (240 + i % 2 * 410, 180 + i // 2 * 124) if i < 4 else (445, 428)
+            self.button((x, y, 390, 100), label, act, (RED, "#7d3fa0", "#17666b", "#c2453a", "#5b4030")[i], 32)
+
+    # the phone always fills the screen, so resolution here means sharpness
+    QUALITY = [("LOW", .6), ("NORMAL", 1), ("HIGH", 1.5), ("ULTRA", 2)]
+    size_title = "RESOLUTION"
+
+    def quality(self):
+        q = self.settings.get("quality")
+        return q if isinstance(q, int) and 0 <= q < len(self.QUALITY) else 1
+
+    def apply_size(self):
+        if hasattr(pygame, "set_sharpness"):    # only in the Android app
+            pygame.set_sharpness(self.QUALITY[self.quality()][1])
+            if hasattr(self, "art"):
+                self.art.cache.clear()
+            pygame.set_upscale(self.upscale_kind())
+            self.window = pygame.display.set_mode((W, H))
+            self.screen = pygame.Surface((W, H))
+        else:
+            super().apply_size()
+
+    def change_size(self, step):
+        self.remember(quality=(self.quality() + step) % len(self.QUALITY))
+        self.apply_size()
+
+    def change_upscale(self, step):
+        kinds = list(upscale.NAMES)
+        self.remember(upscale=kinds[(kinds.index(self.upscale_kind()) + step) % len(kinds)])
+        if hasattr(pygame, "set_upscale"):
+            pygame.set_upscale(self.upscale_kind())
+        else:
+            super().apply_size()
+
+    def card_draws_tv(self):
+        return pygame.upscaling() if hasattr(pygame, "upscaling") else super().card_draws_tv()
+
+    def upscale_about(self):
+        if hasattr(pygame, "upscale_failed") and pygame.upscale_failed():
+            return "This phone's graphics can't run it."
+        return "Fills your screen sharply. Pair it with Normal or Low for speed."
+
+    def size_name(self):
+        name, k = self.QUALITY[self.quality()]
+        return f"{name}  {round(W * k)} x {round(H * k)}"
+
+    def size_about(self):
+        return "Higher is sharper. Choose Low if the game feels slow."
+
+    # ------------------------------------------------------------ your hand
+    def hand_layout(self):
+        p = self.game.players[0]
+        full = [t for t in p.hand if t != p.drawn] + ([p.drawn] if p.drawn is not None else [])
+        x = 10 if p.melds else 38
+        out = []
+        for t in full:
+            gap = 14 if t == p.drawn else 0
+            out.append((t, pygame.Rect(x + gap, 473, HAND, 112)))
+            x += HAND + 1
+        return out
+
+    def draw_hand(self):
+        s, g, p = self.screen, self.game, self.game.players[0]
+        turn = self.my_go() and self.req.type == "turn"
+        legal = self.req.options.get("discard", []) if turn else []
+        if turn and self.riichi_mode:
+            legal = self.req.options["riichi"]
+        tip = self.advice[0] if self.coach and self.advice and turn else None
+        for t, r in sorted(self.hand_layout(), key=lambda q: -abs(q[1].centerx - 640)):
+            pos = r.move(0, -22 if t == self.picked and t in legal else 0)
+            self.stand(t, HAND, pos, glow=kind(t) in g.dora)
+            if turn and t not in legal:
+                dim = pygame.Surface(r.size, pygame.SRCALPHA)
+                pygame.draw.rect(dim, (16, 44, 40, 150), dim.get_rect(), border_radius=10)
+                s.blit(dim, pos)
+            if tip and tip[0] in ("discard", "riichi") and tip[1] == t:
+                y = pos.y - (20 if self.solid else 6) + int(4 * math.sin(int(self.now * 12) / 2))
+                pygame.draw.polygon(s, INK, [(r.centerx - 19, y - 20), (r.centerx + 19, y - 20), (r.centerx, y + 7)])
+                pygame.draw.polygon(s, CYAN, [(r.centerx - 13, y - 17), (r.centerx + 13, y - 17), (r.centerx, y + 2)])
+        x = 1274
+        mw = 52 if len(p.melds) < 4 else 48
+        for m in p.melds:
+            for tile, side in reversed(self.meld_layout(m, 0)):
+                im = self.art.tile(tile, mw, 90 if side else 0, tile is not None and kind(tile) in g.dora)
+                x -= im.get_width()
+                self.stand(tile, mw, (x, 584 - im.get_height()), 90 if side else 0, tile is not None and kind(tile) in g.dora)
+                x -= 1
+            x -= 7
+        if self.req.type in ("turn", "call") and not self.shows:
+            w = p.waits()
+            if w and not (turn and p.drawn is None):
+                seen = g.visible_to(0)
+                bad = p.furiten(w)
+                self.put("FURITEN" if bad else "WAITING", (12, 320), 17, color=PINK if bad else GOLD, outline=2)
+                x = 10
+                for k in w[:7]:
+                    s.blit(self.art.tile(k * 4 + 1, 36), (x, 342))
+                    self.put(f"x{4 - seen[k]}", (x + 18, 400), 16, "center", outline=2)
+                    x += 39
+            if self.coach and self.advice and self.my_go():
+                self.put(self.advice[1], (12, 417), 20, "midleft", color=CYAN, outline=3)
+
+    def draw_choices(self):
+        o = self.req.options
+        items = []
+        send = lambda a: (lambda: self.answer(a))
+        if self.req.type == "turn":
+            if o["tsumo"]:
+                items.append(("TSUMO", "ツモ", send(("tsumo",)), RED, ()))
+            if o["riichi"]:
+                items.append(("CANCEL" if self.riichi_mode else "RIICHI", "リーチ", self.toggle_riichi, "#e0642c", ()))
+            for k in o["ankan"]:
+                items.append(("KAN", "カン", send(("ankan", k)), "#17666b", (k * 4 + 1,)))
+            for t in o["kakan"]:
+                items.append(("KAN", "カン", send(("kakan", t)), "#17666b", (t,)))
+            if o["kyuushu"]:
+                items.append(("REDRAW", "九種九牌", send(("kyuushu",)), "#3a4fa8", ()))
+        else:
+            if o["ron"]:
+                items.append(("RON", "ロン", send(("ron",)), RED, ()))
+            for own in o["pon"]:
+                items.append(("PON", "ポン", send(("pon", own)), "#7d3fa0", tuple(own)))
+            for own in o["chi"]:
+                items.append(("CHI", "チー", send(("chi", own)), "#17666b", tuple(sorted(own))))
+            if o["minkan"]:
+                items.append(("KAN", "カン", send(("minkan",)), "#b07a2a", (o["tile"],)))
+            items.append(("PASS", "", send(("pass",)), "#5b4030", ()))
+        x = 1270
+        for label, kana, act, col, tiles in reversed(items):
+            w = 128 + 40 * len(tiles) + (30 if len(label) > 4 else 0)
+            self.button((x - w, 382, w, 70), label, act, col, 26, tiles, kana)
+            x -= w + 10
+
+    # ---------------------------------------------------------- the anime bits
+    def draw_game(self):
+        subtitle, self.subtitle = self.subtitle, None
+        super().draw_game()             # everything but the subtitle
+        self.subtitle = subtitle
+        if subtitle and subtitle[1] > self.now and (self.req.type in ("turn", "call") or self.shows) and not (
+                self.shows and self.shows[0]["type"] == "card"):
+            y = 556 if self.shows else 340
+            self.put(subtitle[0], (640, y), 32, "center", color="#ffee55", outline=4, edge="#101010", slant=.15)
+
+    def draw_bubble(self, seat, text):
+        x, y = rotate(0, 240 if seat % 2 else 120, seat)
+        x, y = CX + x, CY + y
+        r = random.Random(int(self.now * 12) // 2 + seat)
+        pts = []
+        for i in range(28):
+            a = i * math.tau / 28
+            d = (92 if i % 2 else 62) + r.randrange(10)
+            pts.append((x + d * 1.25 * math.cos(a), y + d * .8 * math.sin(a)))
+        pygame.draw.polygon(self.screen, CREAM, pts)
+        pygame.draw.polygon(self.screen, INK, pts, 5)
+        self.put(KANA[text], (x, y - 12), 44, "center", big=True, color=RED, outline=2, edge=INK, slant=.15)
+        self.put(text.upper() + "!", (x, y + 32), 22, "center", big=True, color=INK)
+
+    def cut_places(self):
+        return 90, (640, 420), (940, 480)
+
+    def draw_episode(self, show, t):
+        s, g = self.screen, self.game
+        s.fill("#0d1a18")
+        slide = max(0, 1 - t / .25) ** 2
+        col = pygame.Color(COLORS[g.dealer])
+        pygame.draw.polygon(s, col, [(780, 0), (W, 0), (W, H), (640, H)])
+        r = random.Random(int(self.now * 12))
+        for _ in range(12):
+            y = r.randrange(H)
+            pygame.draw.polygon(s, col.lerp("white", .4), [(W, y), (r.randrange(800, 1100), y + 3), (W, y + 8)])
+        s.blit(self.art.portrait(CAST[g.dealer], "fierce", 620), (715 + int(500 * slide), 20))
+        pygame.draw.polygon(s, "#0d1a18", [(0, 0), (780, 0), (640, H), (0, H)])
+        pygame.draw.line(s, CREAM, (780, 0), (640, H), 8)
+        self.put(f"第{self.episode}話", (60, 50), 76, big=True, color=CREAM, outline=4, edge=RED)
+        self.put(f"EPISODE {self.episode}", (66, 164), 30, big=True, color=GOLD)
+        y = 230
+        for line in self.wrap(f"“{show['title']}”", 42, 560):
+            self.put(line, (66, y), 42, big=True, slant=.12)
+            y += 62
+        self.put(g.round_name + (f"  Honba {g.honba}" if g.honba else ""), (66, 450), 32, color=PINK)
+        self.put(f"{'You deal' if g.dealer == 0 else NAMES[g.dealer] + ' deals'} this hand", (66, 496), 26)
+
+    # -------------------------------------------------------------- results
+    def draw_result(self):
+        s, res = self.screen, self.req.result
+        layer = pygame.Surface((W, H), pygame.SRCALPHA)
+        layer.fill((10, 30, 30, 175))
+        s.blit(layer, (0, 0))
+        if res["type"] != "win":
+            slab(s, (230, 60, 820, 470), "#1d4a40", GOLD, 40)
+            head = "Hand aborted" if res["type"] == "abort" else "The wall runs out"
+            self.put(head, (640, 114), 46, "center", big=True, color=GOLD, outline=4, slant=.15)
+            if res["type"] == "abort":
+                sub = res["reason"]
+            elif res["nagashi"]:
+                sub = "Nagashi mangan: " + ", ".join(NAMES[i] for i in res["nagashi"])
+            else:
+                ready = [NAMES[i] for i in range(4) if res["tenpai"][i]]
+                sub = "Ready hands: " + (", ".join(ready) or "nobody")
+            self.put(sub, (640, 172), 26, "center")
+            self.draw_changes(res["change"], 330, 208, 620, 46)
+            self.button((470, 416, 340, 88), "NEXT", self.next_page, RED, 34)
+            return
+        w = res["wins"][self.win_page]
+        seat, sc = w["seat"], w["score"]
+        slab(s, (16, 10, 1248, 572), "#173d36", GOLD, 30)
+        face = pygame.Surface((330, 566), pygame.SRCALPHA)
+        face.fill(COLORS[seat])
+        for i in range(12):
+            a = i * math.tau / 12 + int(self.now * 6) / 40
+            pygame.draw.polygon(face, pygame.Color(COLORS[seat]).lerp("white", .25), [
+                (165, 330), (165 + 500 * math.cos(a), 330 + 500 * math.sin(a)),
+                (165 + 500 * math.cos(a + .2), 330 + 500 * math.sin(a + .2))])
+        face.blit(self.art.portrait(CAST[seat], "happy", 400), (0, 170))
+        pygame.draw.polygon(face, (0, 0, 0, 0), [(0, 0), (30, 0), (0, 566)])
+        pygame.draw.polygon(face, (0, 0, 0, 0), [(330, 0), (330, 566), (300, 566)])
+        s.blit(face, (18, 13))
+        self.put(KANA["Tsumo" if sc.tsumo else "Ron"] + "!", (190, 68), 70, "center", big=True,
+                 color=GOLD, outline=6, edge=RED, slant=.2)
+        self.put(NAMES[seat] + (" win!" if seat == 0 else " wins!"), (190, 136), 32, "center", big=True, outline=4)
+        self.put("Self-drawn" if sc.tsumo else f"from {NAMES[w['source']]}", (190, 172), 22, "center", outline=3)
+        dora = self.game.dora + [R.next_dora(kind(t)) for t in w["ura"]]
+        tw = 50 if not w["melds"] else 44
+        x = 366
+        for t in sorted(w["hand"]):
+            self.stand(t, tw, (x, 26), glow=kind(t) in dora)
+            x += tw + 1
+        x += 10
+        self.stand(w["tile"], tw, (x, 26), glow=kind(w["tile"]) in dora)
+        pygame.draw.rect(s, PINK, (x - 3, 23, tw + 6, tw * 4 // 3 + 6), 4, border_radius=7)
+        x += tw + 16
+        n = sum(4 if m.is_kan else 3 for m in w["melds"])
+        mw = min(44, int((1236 - x) / max(1, n * 1.12 + len(w["melds"]) * .2)))
+        for m in w["melds"]:
+            for tile, side in self.meld_layout(m, seat):
+                im = self.art.tile(tile, mw, 90 if side else 0)
+                s.blit(im, (x, 80 - im.get_height()))
+                x += im.get_width() + 1
+            x += 6
+        self.put("Dora", (366, 102), 18, "topleft", color=GOLD)
+        for i, t in enumerate(self.game.indicators):
+            s.blit(self.art.tile(t, 28), (424 + i * 30, 96))
+        if w["ura"]:
+            self.put("Ura dora", (640, 102), 18, color=GOLD)
+            for i, t in enumerate(w["ura"]):
+                s.blit(self.art.tile(t, 28), (740 + i * 30, 96))
+        cols = 2 if len(sc.yaku) > 5 else 1     # long lists go side by side
+        width = 860 // cols
+        for i, (name, han) in enumerate(sc.yaku[:10]):
+            x, y = 360 + (i // 5) * (width + 6), 142 + (i % 5) * 40
+            pygame.draw.rect(s, "#245447", (x, y, width - 6, 37), border_radius=6)
+            self.put(name, (x + 10, y + 18), 22, "midleft")
+            if cols == 1:
+                self.put(english(name), (x + 330, y + 18), 20, "midleft", color="#cfe6bf")
+            self.put("Yakuman" if sc.yakuman else f"{han} han", (x + width - 16, y + 18), 21, "midright", color=GOLD)
+        self.put("" if sc.yakuman else f"{sc.han} han, {sc.fu} fu", (362, 372), 26, "midleft")
+        if sc.limit:
+            self.put(sc.limit.upper() + "!", (716, 372), 36 if len(sc.limit) < 11 else 23, "center", big=True, color=PINK, outline=4, edge=CREAM, slant=.2)
+        self.put(f"{sc.total:,} points", (1210, 372), 38, "midright", big=True, color=GOLD, outline=3)
+        self.draw_changes(res["change"], 362, 404, 540, 42)
+        more = self.win_page + 1 < len(res["wins"])
+        self.button((950, 450, 260, 100), "NEXT WIN" if more else "NEXT", self.next_page, RED, 34)
+
+    def draw_final(self):
+        s, g = self.screen, self.game
+        s.blit(self.art.img["title"], (0, 0))
+        order = g.ranking()
+        for place in (3, 2, 1, 0):
+            size = (430, 330, 330, 290)[place]
+            x = (-20, 235, 830, 1025)[place]
+            s.blit(self.art.portrait(CAST[order[place]], "happy" if place == 0 else "neutral", size), (x, H - size))
+        self.put("YOU WIN!" if order[0] == 0 else f"{NAMES[order[0]]} wins!".upper(), (640, 62), 76, "center",
+                 big=True, color=GOLD, outline=7, slant=.2, shadow=PINK)
+        slab(s, (360, 124, 560, 240), (16, 44, 40, 235), GOLD, 24)
+        for place, seat in enumerate(order):
+            y, c = 138 + place * 54, GOLD if place == 0 else CREAM
+            self.put(("1st", "2nd", "3rd", "4th")[place], (404, y), 31, color=c)
+            self.put(NAMES[seat], (500, y), 31, color=c)
+            self.put(f"{g.players[seat].score:,}", (872, y), 31, "topright", color=c)
+        self.button((480, 484, 210, 92), "AGAIN", lambda: self.new_game(g.rounds), RED, 32)
+        self.button((705, 484, 210, 92), "TITLE", lambda: self.goto("title"), "#5b4030", 32)
+
+    # ----------------------------------------------------------------- help
+    RULES = [
+        [("Goal", ["Finish 14 tiles: four groups of three and one pair.",
+                   "A group is a run (3-4-5 in one suit) or three the same."]),
+         ("You need a yaku", ["A finished hand must also have a scoring pattern, a yaku.",
+                              "Easiest: Riichi, Tanyao (only 2 to 8), Yakuhai (three dragons)."]),
+         ("Your turn", ["Tap a tile to lift it. Tap it again to discard it.",
+                        "TSUMO wins on your own draw, RON on someone's discard."])],
+        [("Riichi", ["One tile from winning, with no calls? Tap RIICHI, then a tile.",
+                     "It costs 1,000 points, locks your hand and is worth extra."]),
+         ("Calls", ["PON makes a triplet from a discard. CHI makes a run, only from",
+                    "the player on your left. KAN is four of a kind.",
+                    "Calling means no riichi, and some yaku disappear."]),
+         ("Dora", ["Gold tiles and red fives add 1 han each, but are not a yaku."]),
+         ("Furiten", ["If you already discarded a tile you're waiting for: no RON,",
+                      "only TSUMO."])],
+    ]
+
+    def draw_help(self):
+        s = self.screen
+        s.blit(self.art.img["title"], (0, 0))
+        slab(s, (10, 8, 1260, 576), (16, 44, 40, 242), PINK, 24)
+        items = list(YAKU.items())
+        pages = [0, 10] + [1 + i for i in range((len(items) + 9) // 10)]
+        at = pages.index(self.page) if self.page in pages else 0
+        if self.page in (0, 10):
+            self.put("HOW TO PLAY", (60, 24), 38, big=True, color=GOLD, slant=.15)
+            y = 92
+            for head, body in self.RULES[self.page // 10]:
+                self.put(head, (56, y), 25, color=PINK)
+                for line in body:
+                    self.put(line, (300, y), 25)
+                    y += 38
+                y += 18
+            if self.page == 0:
+                self.put("Finished hand", (56, 400), 25, color=CYAN)
+                x = 300
+                for t in (4, 8, 12, 52, 56, 60, 72, 76, 80, 125, 126, 127, 45, 46):
+                    s.blit(self.art.tile(t, 56), (x, 384))
+                    x += 57 + (14 if t in (12, 60, 80, 127) else 0)
+        else:
+            self.put("YAKU", (60, 20), 34, big=True, color=GOLD, slant=.15)
+            self.put("han: closed / open    - closed only    Y yakuman", (1220, 34), 20, "topright", color="#cfe6bf")
+            for i, (name, (eng, c, o, how)) in enumerate(items[(self.page - 1) * 10:self.page * 10]):
+                y = 78 + i * 40
+                self.put(name, (44, y), 23, color=GOLD if c != "Y" else PINK)
+                self.put(f"{c} / {o}", (330, y), 23, "topright", color=CYAN)
+                self.put(eng, (360, y + 1), 22)
+                self.put(how, (680, y + 2), 20, color="#cfe6bf")
+        go = lambda n: (lambda: setattr(self, "page", n))
+        if at > 0:
+            self.button((560, 496, 200, 76), "PREV", go(pages[at - 1]), "#7d3fa0", 28)
+        if at + 1 < len(pages):
+            self.button((780, 496, 200, 76), "MORE", go(pages[at + 1]), "#7d3fa0", 28)
+        self.button((1000, 496, 220, 76), "BACK", lambda: self.goto(self.back_to), RED, 28)
+
+    # ---------------------------------------------------------------- input
+    def mouse_down(self, pos):
+        if self.scene == "game" and not self.shows and self.my_go() and self.req.type == "turn":
+            hit = next((t for t, r in self.hand_layout() if r.inflate(1, 40).collidepoint(pos)), None)
+            legal = self.req.options["riichi" if self.riichi_mode else "discard"]
+            if hit is not None and not any(r.collidepoint(pos) for r, _ in self.buttons):
+                if hit in legal and hit != self.picked:
+                    self.picked = hit
+                    self.sounds.play("blip")
+                elif hit in legal:
+                    self.answer(("riichi" if self.riichi_mode else "discard", hit))
+                return
+        super().mouse_down(pos)
+
+    def back(self):
+        """The phone's back button.  Returns False when the app should close."""
+        if self.scene in ("cover", "title"):
+            return False
+        self.goto({"game": "pause", "pause": "game", "gallery": "title", "sound": "settings"}.get(self.scene, self.back_to))
+        return True
+
+
+if __name__ == "__main__":
+    PhoneApp().run()

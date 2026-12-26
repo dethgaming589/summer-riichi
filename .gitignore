@@ -1,0 +1,15 @@
+.venv/
+env/
+__pycache__/
+build/
+dist/
+mobile/out/
+*.spec
+*.exe
+*.apk
+*.aab
+*.idsig
+*.run
+# never publish the Android signing key
+*.keystore
+*.jks

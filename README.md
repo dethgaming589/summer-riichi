@@ -1,0 +1,144 @@
+# Summer Riichi
+
+Riichi mahjong for one player against three computer rivals, drawn like an early-90s TV anime. By **dethdatgamer**, written in Python with pygame.
+
+![Summer Riichi](gallery/1-cover.jpg)
+
+## Preview
+
+![Gameplay preview](media/preview.gif)
+
+[Watch the full video](media/preview.mp4) (45 seconds, with sound)
+
+| The table | Riichi! |
+|---|---|
+| ![The table](media/table.jpg) | ![Riichi cut-in](media/riichi.jpg) |
+
+| A winning hand | On Android |
+|---|---|
+| ![Winning hand](media/win.jpg) | ![Phone version](media/phone.jpg) |
+
+## About the game
+
+- Full riichi rules: riichi, pon, chi, kan, furiten, dora, red fives and every standard yaku
+- Six characters, Marcus, Reika, Goro, Kaede, Julian and Maya, each with their own lines. Pick who you play as and who you play against
+- A coach that suggests a move and says why, for anyone still learning
+- A 3D table: solid tiles in perspective, standing hands, shadows, and discards that fly in (or switch back to the flat view)
+- Anime cut-ins, yellow subtitles and an episode card before every hand
+- Short games (East only) or full games (East and South)
+- 16 tile designs, including big easy-to-read numbers
+- A wardrobe: 20 outfits in 12 colours for every character
+- Volume, resolution and full screen settings, up to 2880 x 2160
+- AMD FSR 1 and NVIDIA Image Scaling for sharp big screens. Both run on AMD, Intel and NVIDIA graphics
+- Speaker, 3D headphone and 5.1 surround sound, with a choice of output device
+- Works offline on Linux, Windows and Android
+
+## Install on Linux
+
+One command downloads the game and adds it to your app launcher. Run it again to update.
+
+**First time only:** install the tools. This example is for Arch and CachyOS.
+
+```bash
+sudo pacman -S --needed git python
+```
+
+**Summer Riichi**
+
+```bash
+test -d ~/summer-riichi/.git && git -C ~/summer-riichi pull || git clone https://github.com/dethgaming589/summer-riichi.git ~/summer-riichi && bash ~/summer-riichi/install.sh
+```
+
+Then open it from your launcher, or type `summer-riichi`. If the command is not found, use `~/.local/bin/summer-riichi`. In fish, `fish_add_path ~/.local/bin` fixes it for good.
+
+To remove it: `bash ~/summer-riichi/install.sh --uninstall`
+
+## Play from source
+
+```
+pip install pygame-ce moderngl
+python main.py
+```
+
+`./run.sh` does the same with its own private copy of both. `moderngl` is only for upscaling; the game runs without it. Needs Python 3.9 or newer.
+
+## Controls
+
+Click a tile to discard it and click the buttons to call or win.
+
+| Key | Does |
+| --- | --- |
+| Space / Enter | Skip a cut-in, pass on a call, next hand |
+| H | Coach on/off |
+| N | Auto-pass calls (you can still win) |
+| Y | Yaku list |
+| D | Next tile design |
+| O | Characters and outfits |
+| S | Settings: volume, resolution, upscaling, 3D table |
+| T | TV scanlines and grain on/off |
+| M | Sound on/off |
+| F11 | Full screen |
+
+On the phone: tap a tile to lift it, tap it again to discard. Characters, tiles and settings are under Menu.
+
+## Rules used
+
+25,000 points each, 30,000 needed to finish. Red fives, open tanyao, ippatsu, ura and kan dora,
+multiple ron, nagashi mangan, abortive draws. The game ends if someone drops below zero.
+Several yakuman can add up, but there are no double yakuman for special waits.
+Not included: pao (liability payments), and ron on a closed kan for thirteen orphans.
+
+## About the source code
+
+About 3,900 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
+
+```
+rules.py  ->  engine.py  ->  main.py  ->  phone.py
+ scoring       the game       window       phone layout
+                  ^
+                ai.py  (rivals and coach)
+```
+
+| File | What it does |
+|---|---|
+| `rules.py` | Tiles, how far a hand is from winning, yaku, fu and points |
+| `engine.py` | Deals and runs a game: turns, calls, furiten, draws and payments |
+| `ai.py` | The computer players and the coach. They only use what a real player could see |
+| `main.py` | The window: drawing, sounds, buttons, cut-ins and the menu |
+| `phone.py` | The wide phone layout. Run it on a computer to preview it |
+| `table3d.py` | The 3D table: a tilted camera and solid tiles, drawn with plain pygame |
+| `upscale.py`, `shaders/` | FSR 1 and NVIDIA Image Scaling on the graphics card |
+| `wardrobe.py` | The characters, outfits, colours and who sits where at the start |
+| `yaku.py` | English yaku names and descriptions |
+| `install.sh` | Installs the game on Linux and adds it to the app launcher |
+| `run.sh` | Plays from this folder without installing |
+| `linux/` | Builds `SummerRiichi-linux.run`, a single self-installing file |
+| `mobile/` | The Android app and its build script |
+| `art/`, `tiles/`, `fonts/`, `gallery/`, `outfits/` | Pictures and fonts used in the game |
+| `media/` | The preview pictures and video on this page |
+
+**How a game runs:** `Game.run()` in `engine.py` pauses whenever somebody has to choose, and hands out a list of legal moves. The window answers for you and `ai.py` answers for the rivals, so everyone plays by the same rules.
+
+**How the sounds work:** there are no sound files. `main.py` makes every effect from simple waves when the game starts, then places it on the side of the table it came from. The surround and headphone mixes are the game's own; it does not contain any Dolby software.
+
+**How the Android version works:** the same Python code runs inside the app with Pyodide. `mobile/pygame_shim.py` stands in for pygame and draws on the phone's own graphics.
+
+**How the 3D works:** `table3d.py` keeps every tile as a box in table coordinates and works out where its corners land on the screen. Tiles that aren't moving are drawn once and reused, so it stays light. Change `camera` in `main.py` to tilt or zoom the view.
+
+**How upscaling works:** the game paints itself at 1280 x 960 and the graphics card enlarges it. The two shaders come from AMD's and NVIDIA's own source code. DLSS and XeSS aren't included: they are closed source and need motion data from a 3D engine.
+
+**Easy things to change:** `PEOPLE` in `wardrobe.py` holds the character names and card colours. `LINES` and `TITLES` near the top of `main.py` hold what they say and the episode titles.
+
+**Windows build:**
+
+```
+pyinstaller --onefile --windowed --name SummerRiichi --icon icon.ico --add-data "art;art" --add-data "tiles;tiles" --add-data "fonts;fonts" --add-data "gallery;gallery" --add-data "outfits;outfits" --add-data "shaders;shaders" --hidden-import glcontext main.py
+```
+
+## Credits
+
+Tile pictures: FluffyStuff, riichi-mahjong-tiles (public domain, CC0).
+AMD FidelityFX Super Resolution 1.0 and NVIDIA Image Scaling 1.0.3 (MIT licences, in `shaders/`).
+OpenGL from Python: moderngl (MIT).
+The Android app runs Python with Pyodide (MPL 2.0).
+Fonts: Dela Gothic One and M PLUS Rounded 1c (SIL Open Font License, in `fonts/`).

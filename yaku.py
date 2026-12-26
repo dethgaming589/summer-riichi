@@ -1,0 +1,46 @@
+"""Plain-English names for the yaku, used on the results and help screens."""
+# name: (English, closed han, open han, how to make it)   "-" = closed only
+YAKU = {
+    "Riichi": ("Ready bet", 1, "-", "Closed, one tile from winning, bet 1000"),
+    "Ippatsu": ("One shot", 1, "-", "Win within a turn of riichi, no calls"),
+    "Menzen tsumo": ("Closed self-draw", 1, "-", "Draw your own winning tile, no calls"),
+    "Pinfu": ("All runs", 1, "-", "4 runs, plain pair, two-sided wait"),
+    "Iipeikou": ("Twin runs", 1, "-", "Two identical runs"),
+    "Tanyao": ("All simples", 1, 1, "Only tiles 2 to 8"),
+    "Yakuhai": ("Value triplet", 1, 1, "Dragons, your seat wind or round wind"),
+    "Haitei": ("Last tile draw", 1, 1, "Win on the last drawn tile"),
+    "Houtei": ("Last discard", 1, 1, "Win on the last discard"),
+    "Rinshan kaihou": ("After a kan", 1, 1, "Win on the kan replacement tile"),
+    "Chankan": ("Robbing a kan", 1, 1, "Win on a tile added to a pon"),
+    "Double riichi": ("Double ready", 2, "-", "Riichi on your very first turn"),
+    "Chiitoitsu": ("Seven pairs", 2, "-", "Seven different pairs"),
+    "Sanshoku doujun": ("Three-colour runs", 2, 1, "Same run in all three suits"),
+    "Ittsuu": ("Full straight", 2, 1, "123 456 789 in one suit"),
+    "Chanta": ("Outside hand", 2, 1, "A terminal or honor in every group"),
+    "Toitoi": ("All triplets", 2, 2, "Four triplets or kans"),
+    "San ankou": ("Three hidden triplets", 2, 2, "Three triplets you drew yourself"),
+    "Sanshoku doukou": ("Three-colour triplets", 2, 2, "Same triplet in all three suits"),
+    "San kantsu": ("Three kans", 2, 2, "Three kans"),
+    "Shousangen": ("Little dragons", 2, 2, "Two dragon triplets and a dragon pair"),
+    "Honroutou": ("Terminals and honors", 2, 2, "Only 1s, 9s and honors"),
+    "Honitsu": ("Half flush", 3, 2, "One suit plus honors"),
+    "Junchan": ("Pure outside hand", 3, 2, "A 1 or 9 in every group, no honors"),
+    "Ryanpeikou": ("Double twin runs", 3, "-", "Two sets of twin runs"),
+    "Chinitsu": ("Full flush", 6, 5, "One suit only"),
+    "Kokushi musou": ("Thirteen orphans", "Y", "-", "One of every 1, 9 and honor, plus a pair"),
+    "Suuankou": ("Four hidden triplets", "Y", "-", "Four triplets you drew yourself"),
+    "Daisangen": ("Big dragons", "Y", "Y", "Triplets of all three dragons"),
+    "Shousuushii": ("Little winds", "Y", "Y", "Three wind triplets and a wind pair"),
+    "Daisuushii": ("Big winds", "Y", "Y", "Triplets of all four winds"),
+    "Tsuuiisou": ("All honors", "Y", "Y", "Only winds and dragons"),
+    "Chinroutou": ("All terminals", "Y", "Y", "Only 1s and 9s"),
+    "Ryuuiisou": ("All green", "Y", "Y", "Only 23468 sou and green dragon"),
+    "Chuuren poutou": ("Nine gates", "Y", "-", "1112345678999 in one suit, plus one"),
+    "Suukantsu": ("Four kans", "Y", "Y", "Four kans"),
+    "Tenhou": ("Heavenly hand", "Y", "-", "Dealer wins on the first draw"),
+    "Chiihou": ("Earthly hand", "Y", "-", "Win on your first draw, no calls"),
+}
+
+
+def english(name):
+    return YAKU[name][0] if name in YAKU else ""
