@@ -10,11 +10,11 @@ import pygame
 
 import main
 import table3d
-import upscale
 import rules as R
 from main import (App, CAST, COLORS, CREAM, CYAN, GOLD, GREEN, INK, KANA, NAMES, PINK, RED,
                   rotate, slab)
 from rules import kind, tile_name
+from tall import Upright
 from yaku import YAKU, english
 
 main.H = 592                            # a wide screen instead of 4:3
@@ -25,6 +25,7 @@ HAND = 84                               # width of the tiles in your hand
 
 
 class PhoneApp(App):
+    PHONE = True
     camera = table3d.Camera(640, 222, 32, 1300, 1255)
     board = 348, 142
     throw = 200, 310
@@ -34,10 +35,9 @@ class PhoneApp(App):
 
     def __init__(self, *args, **kw):
         super().__init__(*args, **kw)
-        for name in ("cover", "title", "table", "table3d", "tv"):
-            self.art.img[name] = self.art.img[name + "_phone"]
-        self.art.img["table3d"] = self.art.keep_top("garden", self.art.img["table3d"])
+        self.art.img["tv"] = self.art.img["tv_phone"]
         self.art.phone, self.art.views = True, {}
+        self.forget_pictures()
         self.picked = None              # tap once to lift a tile, again to discard
 
     def request(self, req):
@@ -183,67 +183,114 @@ class PhoneApp(App):
             self.button((x, y, 390, 100), label, act, (RED, "#7d3fa0", "#17666b", "#2f7f56", "#c2453a", "#5b4030")[i], 32)
         self.draw_focus()
 
-    # the phone always fills the screen, so resolution here means sharpness
-    QUALITY = [("LOW", .6), ("NORMAL", 1), ("HIGH", 1.5), ("FULL HD", 1080 / 592), ("ULTRA", 2.4)]
-    size_title = "RESOLUTION"
-
-    def quality(self):
-        q = self.settings.get("quality")
-        return q if isinstance(q, int) and 0 <= q < len(self.QUALITY) else 1
+    # ---- the screen.  There's nothing to choose: the picture takes the shape of the phone and
+    # is drawn at the phone's own pixels.  A phone that can't keep up gets a slightly softer one.
+    LEVELS = (1, .8, .64, .5)
+    TURNS = {"auto": ("AUTOMATIC", "Turn your phone: the game turns with it."),
+             "portrait": ("UPRIGHT", "Stays upright, however you hold the phone."),
+             "landscape": ("SIDEWAYS", "Stays sideways, however you hold the phone.")}
 
     def apply_size(self):
-        if hasattr(pygame, "set_sharpness"):    # only in the Android app
-            pygame.set_sharpness(self.QUALITY[self.quality()][1])
-            pygame.set_upscale(self.upscale_kind())
-            self.fitted = None
-            if self.art:                # everything kept from before has the old sharpness
-                self.art.cache.clear()
-                self.art.wides.clear()
-                self.pictures3d = {}
-                self.demo = None
+        if hasattr(pygame, "set_turn"):     # only in the Android app
+            level = self.settings.get("detail")
+            # one step sharper than last time, in case that was only a slow moment
+            self.level = max(0, min(level, len(self.LEVELS) - 1) - 1) if type(level) is int else 0
+            pygame.set_turn(self.turn_choice())
             self.fit()
         else:
             super().apply_size()
 
     def window_shape(self):
-        return pygame.window_shape() if hasattr(pygame, "window_shape") else super().window_shape()
+        """Width, height, what to keep clear at the ends, and at the top when it's upright."""
+        if hasattr(pygame, "window_shape"):
+            return pygame.window_shape()
+        return *super().window_shape(), 0
+
+    def fit(self):
+        """Fills any screen, and changes to the upright layout when the phone is turned."""
+        shape = self.window_shape()
+        if shape == self.fitted or min(shape[:2]) < 1:
+            return False
+        self.fitted, before = shape, (main.W, main.H, main.CY, self.notch)
+        ww, wh, safe, top = (*shape, 0)[:4]
+        tall = wh >= ww
+        self.__class__ = UprightPhone if tall else PhoneApp
+        if tall:
+            k = min(ww / 720, wh / 1280)
+            self.notch = math.ceil(top / k)
+            main.W, main.H = 720, max(1280, min(1760, int(wh / k)))
+            main.CX = 360
+            self.ox, self.oy, self.slack = max(0, round((ww / k - 720) / 2)), max(0, round((wh / k - main.H) / 2)), 0
+            self.measure()
+        else:
+            main.W, main.H, main.CX, main.CY, self.notch = W, H, CX, CY, 0
+            k = min((ww - 2 * safe) / W, wh / H)
+            self.ox = max(0, min(W, round((ww / k - W) / 2)))
+            self.oy = max(0, min(H, round((wh / k - H) / 2)))
+            self.slack = max(0, self.ox - math.ceil(safe / k))
+            self.__dict__.pop("camera", None)
+        if hasattr(pygame, "set_sharpness"):
+            # the phone's real pixels for each step of the stage; more than 2.4 can't be seen
+            pygame.set_sharpness(max(.5, min(2.4, k * pygame.density()) * self.LEVELS[self.level]))
+            self.forget_pictures()
+        elif before != (main.W, main.H, main.CY, self.notch):
+            self.forget_pictures()
+        self.new_picture()
+        return True
+
+    level, slow = 0, ()
+
+    def card_draws_tv(self):
+        return hasattr(pygame, "set_tv") or super().card_draws_tv()
+
+    def forget_pictures(self):
+        """Everything drawn before has the wrong size or sharpness now."""
+        self.slow = []
+        if self.art:
+            self.art.cache.clear()
+            self.art.wides.clear()
+            self.art.tall, self.art.camera = isinstance(self, UprightPhone), self.camera
+            self.pictures3d, self.demo, self.flying, self.focus_at = {}, None, None, None
+            self.dragging = False
+
+    def pace(self, dt, busy):
+        """dt is how long the last picture took to appear.  Three slow seconds in a row make
+        the picture softer; the game remembers that for next time."""
+        pygame.set_tv(self.tv)          # the page lays it over the game, which costs next to nothing
+        self.slow = [*self.slow, dt / (.034 if busy else .067)][-60:]
+        if len(self.slow) == 60 and sorted(self.slow)[30] > 1.75 and self.level + 1 < len(self.LEVELS):
+            self.level += 1
+            self.remember(detail=self.level)
+            self.fitted = None
+        elif len(self.slow) == 60 and self.settings.get("detail", 0) != self.level:
+            self.remember(detail=self.level)
 
     def new_picture(self):
         if hasattr(pygame, "window_shape"):
-            self.window = pygame.display.set_mode((W + 2 * self.ox, H + 2 * self.oy))
-            pygame.set_stage(W + 2 * self.ox, H + 2 * self.oy, self.ox, self.oy)
-        super().new_picture()
+            size = main.W + 2 * self.ox, main.H + 2 * self.oy
+            self.window = pygame.display.set_mode(size)
+            pygame.set_stage(*size, self.ox, self.oy)
+        self.full = pygame.Surface((main.W + 2 * self.ox, main.H + 2 * self.oy), 0, 32)
+        self.screen = self.full.subsurface((self.ox, self.oy, main.W, main.H))
+        self.layer = self.layer_key = None
+        if self.upscaler:
+            self.upscaler.resize(self.full.get_size())
 
-    def change_size(self, step):
-        if hasattr(pygame, "set_sharpness"):
-            self.remember(quality=(self.quality() + step) % len(self.QUALITY))
-            self.apply_size()
-        else:
-            super().change_size(step)
+    def turn_choice(self):
+        way = self.settings.get("turn")
+        return way if way in self.TURNS else "auto"
 
-    def change_upscale(self, step):
-        if hasattr(pygame, "set_upscale"):
-            kinds = list(upscale.NAMES)
-            self.remember(upscale=kinds[(kinds.index(self.upscale_kind()) + step) % len(kinds)])
-            pygame.set_upscale(self.upscale_kind())
-        else:
-            super().change_upscale(step)
+    def change_turn(self, step):
+        ways = list(self.TURNS)
+        self.remember(turn=ways[(ways.index(self.turn_choice()) + step) % len(ways)])
+        if hasattr(pygame, "set_turn"):
+            pygame.set_turn(self.turn_choice())
 
-    def card_draws_tv(self):
-        return pygame.upscaling() if hasattr(pygame, "upscaling") else super().card_draws_tv()
+    def screen_rows(self):
+        return [("SCREEN", *self.TURNS[self.turn_choice()], self.change_turn)]
 
-    def upscale_about(self):
-        if hasattr(pygame, "upscale_failed") and pygame.upscale_failed():
-            return "This phone's graphics can't run it."
-        return "Fills your screen sharply. Pair it with Normal or Low for speed."
-
-    def size_name(self):
-        name, k = self.QUALITY[self.quality()]
-        fw, fh = self.full.get_size()
-        return f"{name}  {round(fw * k)} x {round(fh * k)}"
-
-    def size_about(self):
-        return "Higher is sharper. Choose Low if the game feels slow."
+    def note_at(self):
+        return -5
 
     # ------------------------------------------------------------ your hand
     def hand_layout(self):
@@ -573,6 +620,10 @@ class PhoneApp(App):
         self.goto({"game": "pause", "pause": "game", "gallery": "title", "sound": "settings", "music": "settings", "people": "wardrobe", "online": "title",
                    "lobby": "title", "join": "online"}.get(self.scene, self.back_to))
         return True
+
+
+class UprightPhone(Upright, PhoneApp):
+    """The same phone, held the other way up."""
 
 
 if __name__ == "__main__":

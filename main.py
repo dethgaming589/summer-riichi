@@ -353,6 +353,7 @@ class Art:
         self.wear = checked(None)       # who wears what
         self.img = Pictures()
         self.wides, self.tops = {}, {}
+        self.tall, self.shelf = False, 0    # a phone held upright, and where the wood in front of you starts
         for f in os.listdir(asset("art")):
             if f[:-4].endswith(MOODS):  # people are loaded when they're first needed
                 continue
@@ -396,20 +397,22 @@ class Art:
 
     def view(self, what):
         """The title, table or table3d picture of the place being shown."""
-        if self.place == "garden":
+        if self.place == "garden" and not self.phone:
             return self.img[what]
         key = self.place, what
         if key not in self.views:
             while len(self.views) > 5:  # they're big: keep the last few
                 del self.views[next(iter(self.views))]
-            if self.place in NEW and what != "title":
+            if self.place == "garden":
+                im = self.img[what + "_phone"]
+            elif self.place in NEW and what != "title":
                 im = self.lay_table(what)
             else:
                 name = f"{self.place}_{what}" + ("_phone" if self.phone and what != "title" else "")
                 im = pygame.image.load(asset("scenes", name + (".webp" if self.place in NEW else ".jpg"))).convert()
             if self.phone and what == "table3d":
                 im = self.keep_top(self.place, im)
-            if self.phone and what == "title":      # a wide slice of the tall picture
+            if self.phone and what == "title" and self.place != "garden":     # a wide slice of the tall picture
                 wide = pygame.Surface((W, H))
                 wide.blit(im, (0, -60))
                 im = wide
@@ -420,6 +423,8 @@ class Art:
         """The same picture for a screen of another shape.  Views are enlarged to cover it.
         The table has to stay where it is, so the ground around it carries on instead."""
         w, h = size
+        if self.tall:
+            return self.upright(what, w, h)
         if (w, h) == (W, H):
             return self.view(what)
         key = self.place, what, w, h
@@ -462,20 +467,66 @@ class Art:
         self.wides[key] = out
         return out
 
+    def upright(self, what, w, h):
+        """The view for a phone held upright: the middle of a menu picture, or the table on its ground."""
+        key = self.place, what, w, h, self.shelf
+        if key in self.wides:
+            return self.wides[key]
+        while len(self.wides) > 2:
+            del self.wides[next(iter(self.wides))]
+        out = pygame.Surface((w, h))
+        if what == "title":
+            im = self.img["title"] if self.place == "garden" else pygame.image.load(
+                asset("scenes", self.place + ("_title.webp" if self.place in NEW else "_title.jpg"))).convert()
+            iw, ih = im.get_size()
+            k = max(w / iw, h / ih)
+            out.blit(pygame.transform.smoothscale(im, (math.ceil(iw * k), math.ceil(ih * k))),
+                     (int((w - iw * k) / 2), int((h - ih * k) * .3)))
+        else:
+            ground = pygame.image.load(asset("scenes", self.place + "_ground.webp")).convert()
+            ox, oy = (w - W) // 2, (h - H) // 2
+            for back in (2, 1, 0):      # mirrored further back and at the sides, so it goes on without seams
+                at = lambda x, y: self.camera.at(x, y - 1000 * back, -150)
+                (x0, y0, far), (x1, _, _), (x2, y1, near), (x3, _, _) = at(-800, -560), at(800, -560), at(-800, 440), at(800, 440)
+                if y1 + oy < 0:
+                    continue
+                for i in (-1, 1, 0) if x2 + ox > 0 else (0,):
+                    x, dx = i * (x1 - x0), i * (x3 - x2)
+                    table3d.warp(out, pygame.transform.flip(ground, bool(i), bool(back % 2)) if i or back % 2 else ground,
+                                 (x0 + x + ox, x1 + x + ox, y0 + oy), (x2 + dx + ox, x3 + dx + ox, y1 + oy + 1), far, near)
+            table = pygame.transform.smoothscale(
+                pygame.image.load(asset("scenes", "over_table3d_tall.webp")).convert_alpha(), (720, 660))
+            if self.place in LIGHT:
+                c = pygame.Color(LIGHT[self.place])
+                table.fill((c.r, c.g, c.b, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            out.blit(table, (ox, oy + self.camera.cy - 300))
+            y, planks = oy + self.shelf, ("#4f3226", "#472c22", "#543628")
+            pygame.draw.rect(out, INK, (0, y - 4, w, 4))
+            for i in range(math.ceil((h - y) / 56)):
+                pygame.draw.rect(out, planks[i % 3], (0, y + i * 56, w, 56))
+                grain = random.Random(i)
+                for _ in range(16):
+                    gy, gx = y + i * 56 + grain.randrange(8, 52), grain.randrange(-100, w)
+                    pygame.draw.line(out, "#3d251c", (gx, gy), (gx + grain.randrange(80, 320), gy), 2)
+                pygame.draw.rect(out, "#2c1a14", (0, y + i * 56 + 53, w, 3))
+            pygame.draw.rect(out, "#d09a62", (0, y, w, 5))
+        self.wides[key] = out
+        return out
+
     def eyes(self, name, wide):
         im = self.img[name + "_cut"]
-        if wide == W:
+        if wide == im.get_width():
             return im
         key = "eyes", name, wide
         if key not in self.cache:
             for k in [k for k in self.cache if k[0] == "eyes" and k[2] != wide]:
                 del self.cache[k]
-            self.cache[key] = pygame.transform.smoothscale(im, (wide, 360 * wide // W))
+            self.cache[key] = pygame.transform.smoothscale(im, (wide, 360 * wide // 1280))
         return self.cache[key]
 
     def screen_glass(self, size):
         """The old TV's scan lines and dark corners."""
-        if size == (W, H):
+        if size == self.img["tv"].get_size():
             return self.img["tv"]
         key = "tv", *size
         if key not in self.cache:
@@ -701,6 +752,7 @@ class App:
     win = None                          # the window itself, for changing its size in place
     fitted = None
     full, ox, oy, slack = None, 0, 0, 0
+    notch = 0                           # kept clear at the top of an upright phone
 
     def size_choices(self):
         """Full screen, a window, and every size that fits this screen."""
@@ -867,7 +919,7 @@ class App:
         """Someone standing at the bottom of the picture.  push: how far to the side they move on
         a wide screen, -1 to 1."""
         if push is None:
-            push = max(-1, min(1, (x + picture.get_width() / 2) / 640 - 1))
+            push = max(-1, min(1, (x + picture.get_width() / 2) / (W / 2) - 1))
         self.full.blit(picture, (int(self.ox + x + push * self.ox), y + 2 * self.oy))
 
     @contextlib.contextmanager
@@ -1173,7 +1225,7 @@ class App:
         s = self.screen
         self.backdrop(1, self.video.y)
         turn, t = divmod(self.now - self.cover_at, self.GROUP_TIME)
-        for i, ((x, y, size), (name, mood)) in enumerate(zip(self.crowd, self.GROUPS[int(turn) % 3])):
+        for i, ((x, y, size), (name, mood)) in enumerate(zip(self.crowd, self.GROUPS[int(turn) % len(self.GROUPS)])):
             up = min(1, max(0, (t - i * .05) / .3)) if turn else 1      # they pop up one after another
             down = max(0, (t - self.GROUP_TIME + .3) / .3)
             hide = size * ((1 - up) ** 2 + down ** 2)
@@ -1193,8 +1245,8 @@ class App:
                                                         ("RIICHI", self.logo[1], CREAM, "#a01848", INK)):
             self.put(word, (x, y), size, "center", big=True, color=color, outline=7, slant=.22, edge=edge, shadow=shadow)
         tall = H > 700
-        r = pygame.Rect(0, 0, 400 if tall else 290, 54 if tall else 38)
-        r.center = 640, v.bottom - (34 if tall else 23)
+        r = pygame.Rect(0, 0, min(v.w - 16, 400 if tall else 290), 54 if tall else 38)
+        r.center = v.centerx, v.bottom - (34 if tall else 23)
         lit = int(self.now * 2.5) % 3
         slab(s, r, RED if lit else "#8a2028", GOLD if lit else CREAM, 12)
         self.put("PRESS TO START", r.center, 29 if tall else 20, "center", big=True, outline=3)
@@ -1292,16 +1344,27 @@ class App:
     def turn_places(self, way):
         self.place_page = (self.place_page + way) % math.ceil(len(self.ALL_PLACES) / self.places_per_page())
 
+    def places_grid(self):
+        """Columns, width and height of each place, and where they start."""
+        return (3, 392, 232, 104) if H > 700 else (5, 246, 212, 62)
+
+    def pager(self, y, h, turn, page, pages):
+        """The buttons under a list with several pages."""
+        self.button((290, y, 210, h), "< BACK A PAGE", lambda: turn(-1), "#7d3fa0", 18)
+        self.button((530, y, 220, h), "DONE", lambda: self.goto(self.back_to), RED, 30)
+        self.button((780, y, 210, h), "MORE >", lambda: turn(1), "#7d3fa0", 26)
+        self.put(f"Page {page + 1} of {pages}", (1010, y + h // 2), 22, "midleft", outline=3)
+
     def draw_places(self):
         s = self.screen
         self.backdrop(1, 300)
         tall = H > 700
-        self.put("PLACES TO PLAY", (640, 54 if tall else 30), 54 if tall else 36, "center", big=True, color=GOLD, outline=5, slant=.2)
-        cols, cw, ch, top = (3, 392, 232, 104) if tall else (5, 246, 212, 62)
+        self.put("PLACES TO PLAY", (W // 2, self.notch + (54 if tall else 30)), 54 if tall else 36, "center", big=True, color=GOLD, outline=5, slant=.2)
+        cols, cw, ch, top = self.places_grid()
         chosen = self.settings.get("place", "garden")
         n = self.places_per_page()
         for i, (name, label, about) in enumerate(self.ALL_PLACES[self.place_page * n:][:n]):
-            r = pygame.Rect((640 - cols * cw // 2) + i % cols * cw + 6, top + i // cols * ch, cw - 12, ch - 12)
+            r = pygame.Rect((W // 2 - cols * cw // 2) + i % cols * cw + 6, top + i // cols * ch, cw - 12, ch - 12)
             on, hot = name == chosen, r.collidepoint(self.mouse)
             pygame.draw.rect(s, INK, r.inflate(8, 8), border_radius=12)
             pygame.draw.rect(s, "#286152" if on or hot else "#173d36", r, border_radius=8)
@@ -1325,11 +1388,7 @@ class App:
                 pygame.draw.rect(s, GOLD, r, 4, border_radius=8)
             self.buttons.append((r, lambda n=name: self.choose_place(n)))
         y, h = (H - 118, 80) if tall else (H - 88, 74)
-        self.button((290, y, 210, h), "< BACK A PAGE", lambda: self.turn_places(-1), "#7d3fa0", 18)
-        self.button((530, y, 220, h), "DONE", lambda: self.goto(self.back_to), RED, 30)
-        self.button((780, y, 210, h), "MORE >", lambda: self.turn_places(1), "#7d3fa0", 26)
-        pages = math.ceil(len(self.ALL_PLACES) / n)
-        self.put(f"Page {self.place_page + 1} of {pages}", (1010, y + h // 2), 22, "midleft", outline=3)
+        self.pager(y, h, self.turn_places, self.place_page, math.ceil(len(self.ALL_PLACES) / n))
 
     # --------------------------------------------------------- tile designs
     def choose_design(self, name):
@@ -1340,17 +1399,20 @@ class App:
         names = [d[0] for d in DESIGNS]
         self.choose_design(names[(names.index(self.art.design) + 1) % len(names)])
 
+    def designs_grid(self):
+        """Columns, width and height of each design, the space between rows, where they start, tile width."""
+        return (3, 400, 240, 24, 120, 62) if H > 700 else (3, 400, 206, 12, 66, 60)
+
     def draw_designs(self):
         s = self.screen
         self.backdrop()
         tall = H > 700
         pages = (len(DESIGNS) + 5) // 6
-        self.put("TILE DESIGNS", (640, 60 if tall else 32), 54 if tall else 38, "center", big=True,
+        self.put("TILE DESIGNS", (W // 2, self.notch + (60 if tall else 32)), 54 if tall else 38, "center", big=True,
                  color=GOLD, outline=5, slant=.2)
-        cw, ch = 400, (240 if tall else 206)
-        top, w = (120 if tall else 66), (62 if tall else 60)
+        cols, cw, ch, gap, top, w = self.designs_grid()
         for i, (name, label, about) in enumerate(DESIGNS[self.tile_page * 6:][:6]):
-            x, y = 26 + i % 3 * 414, top + i // 3 * (ch + (24 if tall else 12))
+            x, y = W // 2 - (cols * (cw + 14) - 14) // 2 + i % cols * (cw + 14), top + i // cols * (ch + gap)
             r = pygame.Rect(x, y, cw, ch)
             on = self.art.design == name
             hot = r.collidepoint(self.mouse)
@@ -1361,11 +1423,7 @@ class App:
                 s.blit(self.art.tile(t, w, design=name), (x + 26 + j * (w + 8), y + (98 if tall else 88)))
             self.buttons.append((r, lambda n=name: self.choose_design(n)))
         y = H - (130 if tall else 88)
-        turn = lambda d: (lambda: setattr(self, "tile_page", (self.tile_page + d) % pages))
-        self.button((290, y, 210, 76), "< BACK A PAGE", turn(-1), "#7d3fa0", 18)
-        self.button((530, y, 220, 76), "DONE", lambda: self.goto(self.back_to), RED, 30)
-        self.button((780, y, 210, 76), "MORE >", turn(1), "#7d3fa0", 26)
-        self.put(f"Page {self.tile_page + 1} of {pages}", (1010, y + 38), 22, "midleft", outline=3)
+        self.pager(y, 76, lambda d: setattr(self, "tile_page", (self.tile_page + d) % pages), self.tile_page, pages)
 
     # ------------------------------------------------------------- wardrobe
     def dress(self, outfit=None, colour=None):
@@ -1390,20 +1448,23 @@ class App:
         seat_people(cast)
         self.remember(seats=cast)
 
+    def people_grid(self):
+        """Columns, width and height of each person, where they start, and how big the pictures are."""
+        return (6, 204, 252, 86, 226) if H > 700 else (9, 138, 220, 52, 158)
+
     def draw_people(self):
         """Everybody at once, to pick who sits in a seat."""
         s = self.screen
         self.backdrop()
         tall = H > 700
         who = "PICK WHO YOU PLAY AS" if self.person == 0 else f"PICK RIVAL {self.person}"
-        self.put(who, (640, 46 if tall else 26), 46 if tall else 32, "center", big=True, color=GOLD, outline=5, slant=.2)
-        cols, cw, ch, top = (6, 204, 252, 86) if tall else (9, 138, 220, 52)
+        self.put(who, (W // 2, self.notch + (46 if tall else 26)), (46 if W > 1000 else 40) if tall else 32, "center", big=True, color=GOLD, outline=5, slant=.2)
+        cols, cw, ch, top, size = self.people_grid()
         for i, (name, (label, color)) in enumerate(PEOPLE.items()):
-            r = pygame.Rect(640 - cols * cw // 2 + i % cols * cw + 5, top + i // cols * ch, cw - 10, ch - 10)
+            r = pygame.Rect(W // 2 - cols * cw // 2 + i % cols * cw + 5, top + i // cols * ch, cw - 10, ch - 10)
             on, hot = CAST[self.person] == name, r.collidepoint(self.mouse)
             pygame.draw.rect(s, INK, r.inflate(8, 8), border_radius=12)
             pygame.draw.rect(s, color, r, border_radius=8)
-            size = 226 if tall else 158
             face = self.art.portrait(name, "happy" if hot else "neutral", size)
             box = pygame.Rect(r.x, r.y, r.w, r.h - 36)
             x = (face.get_width() - box.w) // 2
@@ -1416,7 +1477,7 @@ class App:
             if on or hot:
                 pygame.draw.rect(s, GOLD, r, 5, border_radius=8)
             self.buttons.append((r, lambda n=name: (self.seat_person(n), setattr(self, "scene", "wardrobe"))))
-        self.button((530, H - 100, 220, 76) if tall else (530, H - 88, 220, 74), "DONE", lambda: setattr(self, "scene", "wardrobe"), RED, 30)
+        self.button((W // 2 - 110, H - 100, 220, 76) if tall else (530, H - 88, 220, 74), "DONE", lambda: setattr(self, "scene", "wardrobe"), RED, 30)
 
     def draw_wardrobe(self):
         s = self.screen
@@ -1526,7 +1587,10 @@ class App:
     def size_about(self):
         return "The game fills any shape, edge to edge. F11: full screen on or off."
 
-    size_title = "RESOLUTION"
+    def screen_rows(self):
+        """The settings with arrows: title, what's chosen, what it means, and what the arrows do."""
+        return [("RESOLUTION", self.size_name(), self.size_about(), self.change_size),
+                ("UPSCALING", upscale.NAMES[self.upscale_kind()], self.upscale_about(), self.change_upscale)]
 
     def draw_settings(self):
         s = self.screen
@@ -1550,10 +1614,8 @@ class App:
         pygame.draw.circle(s, CREAM, knob, 19)
         self.button((920, y - 31, 74, 62), "+", lambda: self.step_volume(.1), "#7d3fa0", 32)
         self.put(f"{round(v * 100)}%" if v else "OFF", (1012, y), 28, "midleft", color=CYAN)
-        # resolution and upscaling
-        for y, title, value, about, act in (
-                (top + 194, self.size_title, self.size_name(), self.size_about(), self.change_size),
-                (top + 302, "UPSCALING", upscale.NAMES[self.upscale_kind()], self.upscale_about(), self.change_upscale)):
+        rows = self.screen_rows()
+        for y, (title, value, about, act) in zip((top + 194, top + 302) if len(rows) > 1 else (top + 240,), rows):
             self.put(title, (196, y), 25, "midleft", big=True)
             self.button((450, y - 31, 74, 62), "<", lambda act=act: act(-1), "#7d3fa0", 34)
             pygame.draw.rect(s, INK, (546, y - 28, 352, 56), border_radius=14)
@@ -1683,7 +1745,7 @@ class App:
                 text = f"{NAMES[req.seat]} is thinking..."
         if text:
             im = self.art.text(text, 18, color=color)
-            r = im.get_rect(center=(640, 26 if H > 700 else 15)).inflate(36, 12)
+            r = im.get_rect(center=(W // 2, self.note_at() + 20)).inflate(36, 12)
             pygame.draw.rect(self.screen, INK, r, border_radius=r.h // 2)
             self.screen.blit(im, im.get_rect(center=r.center))
 
@@ -1922,16 +1984,22 @@ class App:
             self.music.current = None
             self.music.step(1, self.now)
 
+    PHONE = False
+
+    def note_at(self):
+        """How far down short messages appear."""
+        return -5 if self.PHONE else 6
+
     def draw_song_note(self):
         """The name of a new song slides in for a few seconds."""
         t = self.now - self.music.changed
         if not (self.music.on and self.music.current and 0 <= t < 4.2) or self.scene in ("splash", "cover", "music", "lobby") \
-                or H < 700 and self.scene != "game":    # a phone has no room to spare elsewhere
+                or self.PHONE and self.scene != "game":    # a phone has no room to spare elsewhere
             return
         name = "♪ " + self.short(self.music.current[0], 19, 330)
         w = self.art.font(19).size(name)[0] + 48
         out = max(0, 1 - t / .3) ** 2 + max(0, (t - 3.9) / .3)
-        r = pygame.Rect(640 - w // 2, int(6 - 60 * out), w, 40)
+        r = pygame.Rect(W // 2 - w // 2, int(self.note_at() - (60 + self.note_at()) * out), w, 40)
         slab(self.screen, r, "#17322c", GOLD, 10)
         self.put(name, r.center, 19, "center", color=CREAM)
 
@@ -2393,7 +2461,7 @@ class App:
         if not self.solid:
             self.screen.blit(self.art.tile(tile, w, angle, glow), (x, y))
             return
-        lean = round((640 - x - w / 2) / 640 * w * .16)
+        lean = round((W / 2 - x - w / 2) / (W / 2) * w * .16)
         s, (dx, dy) = table3d.block(self.art, tile, w, angle, glow, lean)
         self.screen.blit(s, (x + dx, y + dy))
 
@@ -2506,14 +2574,18 @@ class App:
         """Top of the band, middle of the big word, middle of the small one."""
         return 210, (640, 520), (900, 590)
 
+    def cut_size(self, wide):
+        """How wide the picture of the eyes is, and how high the band."""
+        return wide, int(360 * min(wide / 1280, 1.34))
+
     def draw_cutin(self, show, t):
         s = self.screen
         self.shade((10, 30, 30, min(150, int(t * 900))))
         frame = int(self.now * 12)      # animated on twos
         rnd = random.Random(frame)
         wide = self.full.get_width()
-        k = wide / W                    # on a wide screen the eyes are bigger
-        high = int(360 * min(k, 1.34))
+        span, high = self.cut_size(wide)
+        k = span / 1280                 # on a wide screen the eyes are bigger
         band = pygame.Surface((wide, high), pygame.SRCALPHA)
         base = pygame.Color(COLORS[show["seat"]])
         band.fill(base)
@@ -2523,8 +2595,8 @@ class App:
             c = base.lerp("white", rnd.choice((.3, .55, .9))) if rnd.random() < .7 else base.lerp("black", .5)
             pygame.draw.polygon(band, c, [(x, y), (x + l, y + h / 2), (x, y + h)])
         jolt = rnd.randrange(-3, 4) if t < .5 else 0
-        eyes = self.art.eyes(CAST[show["seat"]], wide)
-        band.blit(eyes, (int((40 - t * 30) * k) + jolt, jolt - int((eyes.get_height() - high) * .3)))
+        eyes = self.art.eyes(CAST[show["seat"]], span)
+        band.blit(eyes, (int((40 - t * 30) * k) + (wide - span) // 2 + jolt, jolt - int((eyes.get_height() - high) * .3)))
         for pts in ([(0, 0), (wide, 0), (wide, 2), (0, 62)], [(0, high), (wide, high), (wide, high - 62), (0, high - 2)]):
             pygame.draw.polygon(band, (0, 0, 0, 0), pts)
         pygame.draw.line(band, CREAM, (0, 62), (wide, 2), 9)
@@ -2536,7 +2608,7 @@ class App:
         if t > .22:
             _, (cx, cy), small = self.cut_places()
             zoom = 1 + 2.2 * max(0, 1 - (t - .22) / .13)
-            word = self.art.text(KANA[show["text"]] + "!!", 150, GOLD, True, 10, RED, .2, INK)
+            word = self.art.text(KANA[show["text"]] + "!!", 150 if W > 1000 else 112, GOLD, True, 10, RED, .2, INK)
             if zoom > 1.01:
                 word = pygame.transform.scale(word, (int(word.get_width() * zoom), int(word.get_height() * zoom)))
             j = rnd.randrange(-5, 6) if t < .6 else 0
@@ -2576,10 +2648,10 @@ class App:
         self.put(g.round_name + (f"  Honba {g.honba}" if g.honba else ""), (76, y + 40), 28, color=PINK)
         self.put(f"{'You deal' if g.dealer == 0 else NAMES[g.dealer] + ' deals'} this hand", (76, y + 82), 22)
 
-    def wrap(self, text, size, width):
+    def wrap(self, text, size, width, big=True):
         lines, line = [], ""
         for word in text.split():
-            if self.art.font(size, True).size(line + " " + word)[0] > width and line:
+            if self.art.font(size, big).size(line + " " + word)[0] > width and line:
                 lines.append(line)
                 line = word
             else:
@@ -2964,7 +3036,8 @@ class App:
         if self.tip and 0 <= self.now - self.tip[1] < (2.5 if place else 5) and (
                 self.scene == "game" or not place and self.scene != "splash"):
             w = self.art.font(19).size(self.tip[0])[0] + 56
-            r = pygame.Rect(640 - w // 2, 52 if H > 700 else 4, w, 44)    # never over your tiles
+            r = pygame.Rect(W // 2 - w // 2, 4 if self.PHONE else 52, w, 44)    # never over your tiles
+            r.y += max(0, self.note_at())
             slab(self.screen, r, "#17322c", CYAN, 10)
             self.put(self.tip[0], r.center, 19, "center")
 

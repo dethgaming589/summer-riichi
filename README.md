@@ -8,7 +8,7 @@ Riichi mahjong drawn like an early-90s TV anime. Play against three computer riv
 
 ![Gameplay preview](media/preview.gif)
 
-[Watch the full video](media/preview.mp4) (just over a minute, with sound)
+[Watch the full video](media/preview.mp4) (under a minute and a half, with sound)
 
 | The table | Riichi! |
 |---|---|
@@ -56,6 +56,7 @@ Riichi mahjong drawn like an early-90s TV anime. Play against three computer riv
 - A wardrobe: 22 outfits in 12 colours for every character
 - 23 original lofi tracks, plus a player for your own songs
 - Fills any screen from edge to edge: widescreen, ultrawide, tablets and phones, with no black bars
+- On Android, turn the phone any time, even in the middle of a hand: there's a layout for upright and one for sideways
 - Plays with a game controller, mouse, keyboard or touch
 - Volume, resolution (1920 x 1080 and up to 4K) and full screen settings
 - AMD FSR 1 and NVIDIA Image Scaling for sharp big screens. Both run on AMD, Intel and NVIDIA graphics
@@ -134,6 +135,10 @@ Press **Auto-play** beside the table, or A on a keyboard. The computer makes you
 
 ### Phone
 
+![Upright and sideways](media/turning.jpg)
+
+The game turns with your phone. To keep it one way, open Settings and change **SCREEN** from AUTOMATIC to UPRIGHT or SIDEWAYS. There's no resolution to choose: the picture is drawn at your screen's own size, and gets slightly softer by itself if the phone can't keep up.
+
 Tap a tile to lift it, then tap it again to discard. Characters, tiles, places and settings are under Menu.
 
 ## Music
@@ -177,10 +182,10 @@ Not included: pao (liability payments), and ron on a closed kan for thirteen orp
 
 ## About the source code
 
-About 6,700 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
+About 7,900 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
 
 ```
-rules.py  ->  engine.py  ->  main.py  ->  phone.py
+rules.py  ->  engine.py  ->  main.py  ->  phone.py, tall.py
  scoring       the game       window       phone layout
                   ^
                 ai.py  (rivals and coach)
@@ -195,7 +200,8 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 | `online.py` | Online games: the relay connection, encryption, rooms, and what each player is sent |
 | `music.py` | The music player: the lofi tracks and your own songs |
 | `pads.py` | Game controllers |
-| `phone.py` | The wide phone layout. Run it on a computer to preview it |
+| `phone.py` | The phone version held sideways, and how it adapts to any screen. Run it on a computer to preview it |
+| `tall.py` | The same screens for a phone held upright |
 | `scenery.py` | The places and what's in the air there: petals, snow, rain, fireflies, bubbles, sparks and fireworks |
 | `splash.py` | The DETH MEDIA card: the ninja, the dragon and the monk |
 | `table3d.py` | The 3D table: a tilted camera and solid tiles, drawn with plain pygame |
@@ -228,7 +234,7 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 
 **How it fills the screen:** everything important sits on a 1280 x 960 stage. `fit()` in `main.py` adds as much garden around it as the window needs and moves the side panels out to the edges, so nothing is squashed.
 
-**How upscaling works:** the game paints itself 960 lines high and the graphics card enlarges it. The two shaders come from AMD's and NVIDIA's own source code. DLSS and XeSS aren't included: they are closed source and need motion data from a 3D engine.
+**How upscaling works on Linux and Windows:** the game paints itself 960 lines high and the graphics card enlarges it. The two shaders come from AMD's and NVIDIA's own source code. DLSS and XeSS aren't included: they are closed source and need motion data from a 3D engine.
 
 **Easy things to change:** `PEOPLE` in `wardrobe.py` holds the character names and card colours. `LINES` and `TITLES` near the top of `main.py` hold what they say and the episode titles.
 

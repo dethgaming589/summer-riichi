@@ -243,14 +243,14 @@ def warp(dst, src, top, bottom, far, near):
 
 
 def window_shape():
-    """Width, height, and how much to keep clear at each end for a camera hole."""
+    """Width, height, and how much to keep clear for a camera hole: at each end, and at the top."""
     return tuple(J.shape().to_py())
 
 
 set_stage = J.stage
 pad_state = J.padState
 K_UP, K_DOWN, K_LEFT, K_RIGHT = 1, 2, 3, 4      # keys come in as controller buttons here
-set_upscale, upscaling, upscale_failed = J.upscale, J.upscaling, J.upscaleFailed
+set_turn, density, set_tv = J.turn, J.density, J.tv
 
 
 class Font:

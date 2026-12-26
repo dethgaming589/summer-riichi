@@ -6,16 +6,21 @@
 @font-face{font-family:Mplus;src:url(game/fonts/MPLUSRounded1c-Bold.ttf)}
 html,body{margin:0;height:100%;background:#16241f;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 canvas{position:absolute;display:block}
+#glass,#glass *{position:absolute;pointer-events:none}
+#glass{display:none;overflow:hidden}
+#grain{inset:-40px 0 0 -40px;background:url(game/art/grain.png)}
+#lines{inset:0;width:100%;height:100%}
 #wait{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:18px;box-sizing:border-box;color:#fff4dc;font:22px Mplus,sans-serif;text-align:center;
 background:#16241f url(game/art/cover_phone.png) center/cover}
 #wait b{font:44px Dela,sans-serif;color:#ffd24a;-webkit-text-stroke:8px #16241f;paint-order:stroke fill}
 #wait span{background:#16241fdd;padding:8px 20px;margin-top:14px;max-width:80%}
 </style></head><body>
-<div id="hole" style="position:absolute;visibility:hidden;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)"></div>
+<div id="hole" style="position:absolute;visibility:hidden;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-top:env(safe-area-inset-top)"></div>
+<div id="glass"><div id="grain"></div><img id="lines" src="game/art/tv_phone.png" alt=""></div>
 <div id="wait"><span id="msg">Shuffling the tiles...</span></div>
 <script src="pyodide/pyodide.js"></script>
 <script>
-const imgs = {}, sounds = [], shaders = {}; let audio = null, view = null, pic = null, scaler = null, broken = false, shape = null, stage = [1280,592,0,0];
+const imgs = {}, sounds = []; let audio = null, view = null, pic = null, shape = null, stage = [1280,592,0,0];
 const mk = (w,h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const probe = mk(1,1).getContext('2d'); const fm = {}, wd = {};
 const begin = (c, col) => { if (col === 'erase') { c.globalCompositeOperation = 'destination-out'; col = '#000'; } c.fillStyle = c.strokeStyle = col; };
@@ -39,8 +44,8 @@ window.riichi = {
   padState(){ return padNames(); },
   context(c,q){ const x = c.getContext('2d'); x.setTransform(q,0,0,q,0,0); x.imageSmoothingQuality = 'high'; return x; },
   screen(c){ pic = c; attach(); },
-  upscale(kind){ if(kind===(scaler?scaler.kind:'off')){ broken=false; return; } if(scaler) scaler.close(); scaler = null; broken = false; if(kind!=='off'){ try { scaler = makeScaler(kind); } catch(e){ console.warn(e); broken = true; } } if(pic) attach(); },
-  upscaling(){ return !!scaler; }, upscaleFailed(){ return broken; },
+  tv(on){ glass.style.display = on ? 'block' : 'none'; },
+  turn(way){ if(window.host) host.turn(way); }, density(){ return devicePixelRatio||1; },
   warp(c,s,x0,x1,y0,x2,x3,y1,far,near,q){ // every row of the result is one row of the picture
     const k=2*q, bx=Math.floor(Math.min(x0,x2))-1, w=Math.ceil(Math.max(x1,x3))+1-bx, n=Math.max(1,Math.round((y1-y0)*k)), t=mk(Math.ceil(w*k),n), g=t.getContext('2d'); g.imageSmoothingQuality='high';
     for(let y=0;y<n;y++){ const u=(y+.5)/n, v=u*far/(near+u*(far-near)), l=x0+(x2-x0)*u, r=x1+(x3-x1)*u, sh=Math.max(1,s.height/n); g.drawImage(s,0,Math.min(s.height-sh,v*s.height),s.width,sh,(l-bx)*k,y,(r-l)*k,1); }
@@ -103,34 +108,20 @@ function place(g, seat, mode){
   } else if(x && audio.createStereoPanner){ const s = audio.createStereoPanner(); s.pan.value = x*.6; g.connect(s); s.connect(out); }
   else g.connect(out);
 }
-// the finished picture goes on screen as it is, or through FSR / NIS on the graphics chip
-function attach(){ const c = scaler ? scaler.glass : pic; if(view===c){ fit(); return; } if(view) view.replaceWith(c); else document.body.insertBefore(c, document.getElementById('wait')); view = c; if(!c.heard){ c.heard = true; listen(c); } fit(); }
-function makeScaler(kind){
-  const glass = mk(1,1), gl = glass.getContext('webgl2',{alpha:false,antialias:false,depth:false}); if(!gl) throw Error('no WebGL 2');
-  const compile = (type,text) => { const s=gl.createShader(type); gl.shaderSource(s,text); gl.compileShader(s); if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s)); return s; };
-  const program = name => { const p=gl.createProgram(); gl.attachShader(p,compile(gl.VERTEX_SHADER,'#version 300 es\nvoid main(){ gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.); }'));
-    gl.attachShader(p,compile(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n'+shaders[name])); gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
-    const at={}; for(const u of ['src','coef','inSize','outSize','origin','tick','lines']) at[u]=gl.getUniformLocation(p,u); return {p,at}; };
-  const texture = f => { const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); for(const w of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,w,gl.CLAMP_TO_EDGE); for(const m of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,m,f); return t; };
-  const first = program(kind==='fsr'?'fsr_easu':'nis'), last = program(kind==='fsr'?'fsr_rcas':'show'), plain = program('show');
-  gl.bindVertexArray(gl.createVertexArray()); gl.activeTexture(gl.TEXTURE1);
-  if(kind==='nis'){ texture(gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,6,128,0,gl.RED,gl.FLOAT,new Float32Array(shaders.nis_filters)); }
-  gl.activeTexture(gl.TEXTURE0); const input=texture(gl.LINEAR), middle=texture(gl.LINEAR), fb=gl.createFramebuffer(); let mw=0, mh=0;
-  const pass = (g,t,target,w,h,tick) => { gl.bindFramebuffer(gl.FRAMEBUFFER,target); gl.viewport(0,0,w,h); gl.useProgram(g.p); gl.bindTexture(gl.TEXTURE_2D,t);
-    gl.uniform1i(g.at.src,0); gl.uniform1i(g.at.coef,1); gl.uniform2f(g.at.inSize,pic.width,pic.height); gl.uniform2f(g.at.outSize,w,h); gl.uniform2f(g.at.origin,0,0); gl.uniform1f(g.at.tick,tick); gl.uniform1f(g.at.lines,stage[1]); gl.drawArrays(gl.TRIANGLES,0,3); };
-  return { glass, kind, close(){ const x=gl.getExtension('WEBGL_lose_context'); if(x) x.loseContext(); }, resize(){ const d=devicePixelRatio||1, k=Math.min(innerWidth/stage[0],innerHeight/stage[1])*d, w=Math.round(stage[0]*k), h=Math.round(stage[1]*k); if(glass.width!==w||glass.height!==h){ glass.width=w; glass.height=h; } },
-    show(tick){ const w=glass.width, h=glass.height, grow=w>pic.width*1.02; gl.bindTexture(gl.TEXTURE_2D,input); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,pic);
-      if(grow){ const a=kind==='nis'&&w>pic.width*2?pic.width*2:w, b=kind==='nis'&&w>pic.width*2?pic.height*2:h;
-        if(a!==mw||b!==mh){ mw=a; mh=b; gl.bindTexture(gl.TEXTURE_2D,middle); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,a,b,0,gl.RGBA,gl.UNSIGNED_BYTE,null); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,middle,0); }
-        pass(first,input,fb,a,b,-1); pass(last,middle,null,w,h,tick); }
-      else pass(plain,input,null,w,h,tick); }, lost: () => gl.isContextLost() };
-}
+// the finished picture goes on screen as it is: it's already the size of the phone's own pixels
+function attach(){ if(view===pic){ fit(); return; } if(view) view.replaceWith(pic); else document.body.insertBefore(pic, glass); view = pic; listen(view); fit(); }
 const key = p => p.replace(/^.*\/(art|tiles|gallery|outfits|scenes|splash)\//,'$1/');
-function fit(){ if(!view) return; if(scaler) scaler.resize(); const k=Math.min(innerWidth/stage[0], innerHeight/stage[1]); let w=stage[0]*k, h=stage[1]*k; if(innerWidth-w<5) w=innerWidth; if(innerHeight-h<5) h=innerHeight;
-  view.style.width=w+'px'; view.style.height=h+'px'; view.style.left=(innerWidth-w)/2+'px'; view.style.top=(innerHeight-h)/2+'px'; }
-// the shape of the screen, and how far a camera hole reaches in from either end
-function measure(){ const s=getComputedStyle(document.getElementById('hole')); shape=[innerWidth,innerHeight,Math.max(parseFloat(s.paddingLeft)||0,parseFloat(s.paddingRight)||0)]; }
-addEventListener('resize', () => { measure(); fit(); });
+function fit(){ if(!view) return; const k=Math.min(innerWidth/stage[0], innerHeight/stage[1]); let w=stage[0]*k, h=stage[1]*k; if(innerWidth-w<5) w=innerWidth; if(innerHeight-h<5) h=innerHeight;
+  view.style.width=w+'px'; view.style.height=h+'px'; view.style.left=(innerWidth-w)/2+'px'; view.style.top=(innerHeight-h)/2+'px';
+  for(const n of ['width','height','left','top']) glass.style[n]=view.style[n]; grain.style.backgroundSize=672*k+'px '+512*k+'px'; }
+// the film grain jumps about at the speed of an old cartoon
+const glass = document.getElementById('glass'), grain = document.getElementById('grain');
+setInterval(() => { if(glass.style.display==='block'&&!paused) grain.style.transform=`translate(${Math.random()*32|0}px,${Math.random()*32|0}px)`; }, 83);
+// the shape of the screen, and how far a camera hole reaches in from either end and from the top
+function measure(){ const s=getComputedStyle(document.getElementById('hole')); shape=[innerWidth,innerHeight,Math.max(parseFloat(s.paddingLeft)||0,parseFloat(s.paddingRight)||0),parseFloat(s.paddingTop)||0]; }
+// when the phone is turned, the camera hole's new place can be known a moment later than the new shape
+addEventListener('resize', () => { measure(); fit(); for(const t of [120,400,900]) setTimeout(() => { measure(); fit(); }, t); });
+try { const t=JSON.parse(riichi.load()).turn; if(t) riichi.turn(t); } catch(e){}
 const at = e => { const r=view.getBoundingClientRect(); return [(e.clientX-r.left)*stage[0]/r.width-stage[2],(e.clientY-r.top)*stage[1]/r.height-stage[3]]; };
 function listen(c){
   c.addEventListener('pointerdown', e => { taps.push(['mouse_down',at(e)]); c.setPointerCapture(e.pointerId); e.preventDefault(); });
@@ -153,8 +144,6 @@ async function start(){
   const py = loadPyodide({indexURL:'pyodide/'});
   const load = list.images.map(async f => { const i=new Image(); i.src='game/'+f; if(f.startsWith('scenes/')||/_(back|neutral|fierce|happy|cut)\.png$/.test(f)) await new Promise((ok,no)=>{ i.onload=ok; i.onerror=no; }); else await i.decode(); imgs[f]=i; });
   await Promise.all([...load, document.fonts.load('20px Dela','A深'), document.fonts.load('20px Mplus','A第')]);
-  for(const n of ['fsr_easu','fsr_rcas','nis','show']) shaders[n] = await (await fetch('game/shaders/'+n+'.glsl')).text();
-  shaders.nis_filters = await (await fetch('game/shaders/nis_filters.json')).json();
   say('Waking up your rivals...');
   const p = await py;
   p.FS.mkdirTree('/game/art'); p.FS.mkdirTree('/game/tiles'); p.FS.mkdirTree('/game/gallery');
@@ -164,8 +153,9 @@ async function start(){
   p.runPython("import sys; sys.path.insert(0,'/game')\nimport phone\napp = phone.PhoneApp()");
   app = p.globals.get('app'); window.pyapp = app;
   const step = p.runPython(`
-def step(dt):
+def step(dt, busy):
     app.now += min(.1, dt)
+    app.pace(dt, busy)
     app.fit()
     app.use_pads()
     app.update()
@@ -177,7 +167,7 @@ step`);
   let busy = false, last = performance.now(); window.frames_ = 0; window.spent = 0;
   const loop = now => {
     if(!paused && now-last >= (busy ? 30 : 60) - 4 || taps.length && !paused){ const dt=(now-last)/1000; last=now; const t0=performance.now();
-      try { for(const [what,xy] of taps.splice(0)) { app.touched(); if(!xy) { app.mouse_up(); continue; } const pt=p.toPy(xy); app[what](pt); pt.destroy(); } busy = step(dt); if(scaler){ if(scaler.lost()) riichi.upscale('off'); else scaler.show(app.tv ? Math.floor(performance.now()/83)%997 : -1); } }
+      try { for(const [what,xy] of taps.splice(0)) { app.touched(); if(!xy) { app.mouse_up(); continue; } const pt=p.toPy(xy); app[what](pt); pt.destroy(); } busy = step(dt, busy); }
       catch(e){ console.error(e); fail(e); return; }
       window.frames_++; window.spent += performance.now()-t0; }
     else if(paused) last = now;

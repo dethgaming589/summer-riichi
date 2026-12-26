@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -12,6 +13,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -82,8 +84,24 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        web.addJavascriptInterface(new Host(), "host");
         setContentView(web);
         web.loadUrl(HOME + "index.html");
+    }
+
+    /** What the page can ask the app to do: follow the way the phone is held, or stay one way. */
+    private final class Host {
+        @JavascriptInterface
+        public void turn(final String way) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    setRequestedOrientation("portrait".equals(way) ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                            : "landscape".equals(way) ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            : ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+                }
+            });
+        }
     }
 
     @Override

@@ -63,7 +63,8 @@ LABELS = {p[0]: p[1] for p in PLACES}
 FIRST = 8                               # the rest have only a view and a ground; the table is laid on top
 NEW = {p[0] for p in PLACES[FIRST:]}
 # the colour of the light that falls on the table there
-LIGHT = {"bamboo": "#f2ffeb", "onsen": "#c7c2fa", "rainy": "#c7d6fa", "lighthouse": "#ffe0e6", 
+LIGHT = {"moon": "#ccdbff", "beach": "#ffebdb", "fest": "#f5d6e0", "maple": "#fff2db", "snow": "#f2faff", "city": "#e6d6ff",
+         "bamboo": "#f2ffeb", "onsen": "#c7c2fa", "rainy": "#c7d6fa", "lighthouse": "#ffe0e6", 
          "reef": "#b8f0ff", "pyramids": "#ffe0c7", "savanna": "#ffebbd", "aurora": "#a8d6f5", 
          "icecave": "#d1faff", "volcano": "#ffa89e", "mushroom": "#add6f0", "crystal": "#d6c2ff", 
          "space": "#d1e6ff", "lunar": "#dbe6ff", "mars": "#ffd6bd", "arcade": "#d1b8ff", 

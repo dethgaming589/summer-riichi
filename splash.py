@@ -29,8 +29,10 @@ class Splash:
     def __init__(self, folder, size):
         self.w, self.h = size
         # the original card is 600 x 700; it's drawn in the middle of the wide screen
-        self.k = 1.25 if self.h > 700 else .84
+        self.k = .8 if self.w < 1000 else 1.25 if self.h > 700 else .84
         self.left, self.top = self.w / 2 - 300 * self.k, (24 if self.h > 700 else -6)
+        if self.w < 1000:               # a phone held upright
+            self.left, self.top = self.left + 60, self.h / 2 - 360 * self.k
         load = lambda n: pygame.image.load(os.path.join(folder, n + ".png")).convert_alpha()
         self.sheets = {n: load(n) for n in ("ninja", "smoke", "circle")}
         self.cells = {}
