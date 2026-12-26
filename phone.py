@@ -28,11 +28,16 @@ class PhoneApp(App):
     camera = table3d.Camera(640, 222, 32, 1300, 1255)
     board = 352, 148
     throw = 200, 310
+    video = pygame.Rect(350, 124, 580, 268)
+    logo = (640, 30, 40), (640, 82, 52)
+    crowd = tuple((name, -4 + i * 212, 370, 268, mood) for i, (name, mood) in enumerate((
+        ("goro", "fierce"), ("you", "fierce"), ("julian", "happy"), ("maya", "happy"), ("reika", "neutral"), ("kaede", "happy"))))
 
     def __init__(self, *args, **kw):
         super().__init__(*args, **kw)
         for name in ("cover", "title", "table", "table3d", "tv"):
             self.art.img[name] = self.art.img[name + "_phone"]
+        self.art.phone, self.art.views = True, {}
         self.picked = None              # tap once to lift a tile, again to discard
 
     def request(self, req):
@@ -42,7 +47,8 @@ class PhoneApp(App):
     # -------------------------------------------------------------- scenes
     def draw_title(self):
         s = self.screen
-        s.blit(self.art.img["title"], (0, 0))
+        s.blit(self.art.view("title"), (0, 0))
+        main.weather(s, self.art.place, self.now, W, H, .7, 220)
         bob = lambda i: int(3 * math.sin(int(self.now * 8) / 8 * 1.6 + i))
         for seat, x, size, mood in ((2, -30, 400, "fierce"), (0, 150, 380, "fierce"),
                                     (1, 775, 400, "neutral"), (3, 985, 380, "happy")):
@@ -179,14 +185,14 @@ class PhoneApp(App):
             super().draw()
             return
         self.buttons = []
-        self.screen.blit(self.art.img["title"], (0, 0))
+        self.screen.blit(self.art.view("title"), (0, 0))
         self.put("PAUSED", (640, 90), 70, "center", big=True, color=GOLD, outline=6, slant=.2)
         for i, (label, act) in enumerate((
                 ("RESUME", lambda: self.goto("game")), ("CHARACTERS", lambda: self.goto("wardrobe")),
-                ("TILES", lambda: self.goto("tiles")), ("SETTINGS", lambda: self.goto("settings")),
-                ("QUIT TO TITLE", lambda: self.goto("title")))):
-            x, y = (240 + i % 2 * 410, 180 + i // 2 * 124) if i < 4 else (445, 428)
-            self.button((x, y, 390, 100), label, act, (RED, "#7d3fa0", "#17666b", "#c2453a", "#5b4030")[i], 32)
+                ("TILES", lambda: self.goto("tiles")), ("PLACES", lambda: self.goto("places")),
+                ("SETTINGS", lambda: self.goto("settings")), ("QUIT TO TITLE", lambda: self.goto("title")))):
+            x, y = 240 + i % 2 * 410, 180 + i // 2 * 124
+            self.button((x, y, 390, 100), label, act, (RED, "#7d3fa0", "#17666b", "#2f7f56", "#c2453a", "#5b4030")[i], 32)
 
     # the phone always fills the screen, so resolution here means sharpness
     QUALITY = [("LOW", .6), ("NORMAL", 1), ("HIGH", 1.5), ("ULTRA", 2)]
@@ -450,7 +456,7 @@ class PhoneApp(App):
 
     def draw_final(self):
         s, g = self.screen, self.game
-        s.blit(self.art.img["title"], (0, 0))
+        s.blit(self.art.view("title"), (0, 0))
         order = g.ranking()
         for place in (3, 2, 1, 0):
             size = (430, 330, 330, 290)[place]
@@ -487,7 +493,7 @@ class PhoneApp(App):
 
     def draw_help(self):
         s = self.screen
-        s.blit(self.art.img["title"], (0, 0))
+        s.blit(self.art.view("title"), (0, 0))
         slab(s, (10, 8, 1260, 576), (16, 44, 40, 242), PINK, 24)
         items = list(YAKU.items())
         pages = [0, 10] + [1 + i for i in range((len(items) + 9) // 10)]
@@ -539,7 +545,7 @@ class PhoneApp(App):
 
     def back(self):
         """The phone's back button.  Returns False when the app should close."""
-        if self.scene in ("cover", "title"):
+        if self.scene in ("splash", "cover", "title"):
             return False
         self.goto({"game": "pause", "pause": "game", "gallery": "title", "sound": "settings"}.get(self.scene, self.back_to))
         return True

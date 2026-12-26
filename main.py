@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Summer Riichi - riichi mahjong in the style of an early-90s TV anime."""
 import array
+import copy
 import json
 import math
 import os
@@ -14,6 +15,8 @@ import engine
 import rules as R
 import table3d
 import upscale
+from scenery import EVERY, LABELS, PLACES, weather
+from splash import LENGTH as SPLASH_LENGTH, Splash
 from rules import kind, tile_name
 from wardrobe import BODY, COLOURS, OUTFITS, PEOPLE, SEATS, checked, colour_of, seated
 from yaku import YAKU, english
@@ -188,6 +191,8 @@ class Sounds:
             "call": make(.3, lambda t: (noise() * .4 + saw(220 + 900 * t, t) * .4) * math.exp(-t * 9)),
             "sting": make(1.1, lambda t: (noise() * .6 * math.exp(-t * 16)
                           + sum(saw(f, t) for f in (110, 220, 329.6, 440, 659.3)) * .13) * math.exp(-t * 3)),
+            "roar": make(1.9, lambda t: (noise() * .5 * (t / .5 if t < .5 else 1) + saw(46 + 26 * math.sin(t * 5), t) * .5)
+                         * math.exp(-max(0, t - .7) * 3) * .8),
             "card": make(1.3, lambda t: sum(tone(f, t) for f in (392, 587.3, 784)) * .2 * math.exp(-t * 2.6)),
         }
 
@@ -271,6 +276,7 @@ class Art:
             face[k, "red"] = pygame.image.load(f"{t}/{n}.png").convert_alpha()
         self.faces = face
         self.design = "classic"
+        self.place, self.phone, self.views = "garden", False, {}
         self.sets = {}                  # loaded when first needed
         self.names = {k: n for k, n in enumerate(names)}
         self.names.update({(4, "red"): "Man5-Dora", (13, "red"): "Pin5-Dora", (22, "red"): "Sou5-Dora"})
@@ -279,6 +285,23 @@ class Art:
         for f in os.listdir(asset("art")):
             im = pygame.image.load(asset("art", f))
             self.img[f[:-4]] = im.convert() if f.startswith(("title", "table", "cover")) else im.convert_alpha()
+
+    def view(self, what):
+        """The title, table or table3d picture of the place being shown."""
+        if self.place == "garden":
+            return self.img[what]
+        key = self.place, what
+        if key not in self.views:
+            while len(self.views) > 5:  # they're big: keep the last few
+                del self.views[next(iter(self.views))]
+            name = f"{self.place}_{what}" + ("_phone" if self.phone and what != "title" else "")
+            im = pygame.image.load(asset("scenes", name + ".jpg")).convert()
+            if self.phone and what == "title":      # a wide slice of the tall picture
+                wide = pygame.Surface((W, H))
+                wide.blit(im, (0, -60))
+                im = wide
+            self.views[key] = im
+        return self.views[key]
 
     def font(self, size, big=False):
         key = (size, big)
@@ -440,7 +463,10 @@ class App:
         pygame.display.set_icon(self.art.img["icon"])
         self.clock = pygame.time.Clock()
         self.now = 0.0
-        self.scene = "cover"
+        self.scene = "cover" if headless else "splash"
+        self.splash, self.splash_at = None, None
+        self.demo = None                # the preview playing on the launcher screen
+        self.place_page = 0
         self.pictures = None            # the gallery, loaded when first opened
         self.picture = 0
         self.back_to = "title"
@@ -451,6 +477,8 @@ class App:
         self.seed = seed
         if self.settings.get("tiles") in [d[0] for d in DESIGNS]:
             self.art.design = self.settings["tiles"]
+        if self.settings.get("place") in LABELS:
+            self.art.place = self.settings["place"]
         self.art.wear = checked(self.settings.get("outfits"))
         seat_people(seated(self.settings.get("seats")))
         volume = self.settings.get("volume")
@@ -578,7 +606,7 @@ class App:
         action()
 
     def goto(self, scene):
-        if scene in ("help", "tiles", "wardrobe", "settings"):
+        if scene in ("help", "tiles", "wardrobe", "settings", "places"):
             self.back_to = self.scene
             self.page = 0
             self.tile_page = [d[0] for d in DESIGNS].index(self.art.design) // 6
@@ -611,6 +639,8 @@ class App:
         if self.new_hand and req.type == "turn":
             self.new_hand = False
             self.episode += 1
+            if self.settings.get("place") == EVERY and self.episode > 1:
+                self.travel()
             self.seen_river = 0
             self.moods = {}
             self.bubbles = []
@@ -721,7 +751,7 @@ class App:
     # --------------------------------------------------------------- scenes
     def draw(self):
         self.buttons = []
-        {"cover": self.draw_cover, "tiles": self.draw_designs,
+        {"splash": self.draw_splash, "places": self.draw_places, "cover": self.draw_cover, "tiles": self.draw_designs,
          "wardrobe": self.draw_wardrobe, "settings": self.draw_settings, "sound": self.draw_sound, "gallery": self.draw_gallery,
          "title": self.draw_title, "game": self.draw_game, "help": self.draw_help}[self.scene]()
         if self.tv and not self.card_draws_tv():
@@ -737,11 +767,62 @@ class App:
     def card_draws_tv(self):
         return self.upscaler is not None
 
+    def draw_splash(self):
+        """DETH MEDIA.  Any click or key skips it."""
+        if self.splash is None:
+            self.splash = Splash(asset("splash"), (W, H))
+            self.splash_at = self.now
+            self.sounds.play("roar")
+            self.splash_cues = [(70 / 60, "sting"), (172 / 60, "card")]
+            place, self.art.place = self.art.place, "moon"
+            self.splash_view = self.art.view("title")
+            self.art.place = place
+        t = self.now - self.splash_at
+        while self.splash_cues and t >= self.splash_cues[0][0]:
+            self.sounds.play(self.splash_cues.pop(0)[1])
+        if t >= SPLASH_LENGTH:
+            self.end_splash()
+            self.draw_cover()
+            return
+        self.splash.draw(self.screen, self.splash_view, t)
+        weather(self.screen, "moon", self.now, W, H, .8)
+
+    def end_splash(self):
+        self.scene, self.splash, self.splash_view = "cover", None, None
+
+    # the launcher: where the video window goes, the logo's middle and size, and who stands where
+    video = pygame.Rect(312, 208, 656, 492)
+    logo = (640, 58, 74), (640, 148, 92)
+    crowd = tuple((name, -8 + i * 208, 694, 306, mood) for i, (name, mood) in enumerate((
+        ("goro", "fierce"), ("you", "fierce"), ("julian", "happy"), ("maya", "happy"), ("reika", "neutral"), ("kaede", "happy"))))
+
     def draw_cover(self):
-        """The opening picture.  Any click goes on to the menu."""
-        self.screen.blit(self.art.img["cover"], (0, 0))
-        if int(self.now * 2.5) % 3:
-            self.put("PRESS TO START", (W // 2, H - 34), 34, "center", big=True, outline=5, slant=.15)
+        """The launcher screen: everybody, and a preview of the game.  Any click goes on to the menu."""
+        s = self.screen
+        s.blit(self.art.view("title"), (0, 0))
+        weather(s, self.art.place, self.now, W, H, 1, self.video.y)
+        for name, x, y, size, mood in self.crowd:
+            s.blit(self.art.portrait(name, mood, size), (x, y + int(4 * math.sin(self.now * 1.5 + x))))
+        if self.demo is None:
+            self.demo = Demo(self)
+        shown = self.demo.picture(self.now, self.video.size)
+        v = self.video
+        pygame.draw.rect(s, INK, v.inflate(34, 34), border_radius=22)
+        pygame.draw.rect(s, "#c98a54", v.inflate(26, 26), border_radius=18)
+        pygame.draw.rect(s, "#ecc48c", v.inflate(26, 26), 3, border_radius=18)
+        pygame.draw.rect(s, INK, v.inflate(8, 8), border_radius=6)
+        s.blit(shown, v)
+        self.put(self.demo.caption, (v.centerx, v.y + (26 if H > 700 else 18)), 26 if H > 700 else 18, "center", big=True, color=CYAN,
+                 outline=5, slant=.15)
+        for word, (x, y, size), color, edge, shadow in (("SUMMER", self.logo[0], GOLD, INK, PINK),
+                                                        ("RIICHI", self.logo[1], CREAM, "#a01848", INK)):
+            self.put(word, (x, y), size, "center", big=True, color=color, outline=7, slant=.22, edge=edge, shadow=shadow)
+        tall = H > 700
+        r = pygame.Rect(0, 0, 400 if tall else 290, 54 if tall else 38)
+        r.center = 640, v.bottom - (34 if tall else 23)
+        lit = int(self.now * 2.5) % 3
+        slab(s, r, RED if lit else "#8a2028", GOLD if lit else CREAM, 12)
+        self.put("PRESS TO START", r.center, 29 if tall else 20, "center", big=True, outline=3)
 
     def open_gallery(self):
         if self.pictures is None:
@@ -773,7 +854,8 @@ class App:
 
     def draw_title(self):
         s = self.screen
-        s.blit(self.art.img["title"], (0, 0))
+        s.blit(self.art.view("title"), (0, 0))
+        weather(s, self.art.place, self.now, W, H, 1, 330)
         bob = lambda i: int(3 * math.sin(int(self.now * 8) / 8 * 1.6 + i))
         for seat, x, size, y, mood in ((2, -20, 420, 546, "fierce"), (1, 742, 420, 546, "neutral"),
                                        (3, 990, 400, 566, "happy"), (0, 160, 400, 566, "fierce")):
@@ -797,8 +879,59 @@ class App:
     def draw_gallery_button(self):
         self.button((22, 20, 210, 62), "GALLERY", self.open_gallery, "#c2453a", 25)
         self.button((22, 92, 210, 62), "TILES", lambda: self.goto("tiles"), "#17666b", 25)
+        self.button((22, 164, 210, 62), "PLACES", lambda: self.goto("places"), "#2f7f56", 25)
         self.button((1048, 20, 210, 62), "CHARACTERS", lambda: self.goto("wardrobe"), "#7d3fa0", 20)
         self.button((1048, 92, 210, 62), "SETTINGS", lambda: self.goto("settings"), "#5b4030", 25)
+
+    # -------------------------------------------------------------- places
+    def choose_place(self, name):
+        self.remember(place=name)
+        if name == EVERY:
+            self.travel()
+        else:
+            self.art.place = name
+
+    def travel(self):
+        """Somewhere else, at random."""
+        self.art.place = random.choice([p[0] for p in PLACES if p[0] != self.art.place])
+
+    def next_place(self):
+        names = [p[0] for p in PLACES]
+        self.choose_place(names[(names.index(self.art.place) + 1) % len(names)])
+
+    def draw_places(self):
+        s = self.screen
+        s.blit(self.art.view("title"), (0, 0))
+        weather(s, self.art.place, self.now, W, H, 1, 300)
+        tall = H > 700
+        self.put("PLACES TO PLAY", (640, 54 if tall else 30), 54 if tall else 36, "center", big=True, color=GOLD, outline=5, slant=.2)
+        cols, cw, ch, top = (3, 392, 232, 104) if tall else (5, 246, 212, 62)
+        chosen = self.settings.get("place", "garden")
+        for i, (name, label, about) in enumerate(PLACES + [(EVERY, "SURPRISE ME", "A new place every hand")]):
+            r = pygame.Rect((640 - cols * cw // 2) + i % cols * cw + 6, top + i // cols * ch, cw - 12, ch - 12)
+            on, hot = name == chosen, r.collidepoint(self.mouse)
+            pygame.draw.rect(s, INK, r.inflate(8, 8), border_radius=12)
+            pygame.draw.rect(s, "#286152" if on or hot else "#173d36", r, border_radius=8)
+            box = pygame.Rect(r.x + 5, r.y + 5, r.w - 10, r.h - 64)
+            if name == EVERY:
+                pygame.draw.rect(s, "#7d3fa0", box, border_radius=6)
+                self.put("?", box.center, 90, "center", big=True, color=GOLD, outline=6, slant=.15)
+            else:
+                key = "small", name, box.w
+                if key not in self.art.cache:
+                    im = pygame.image.load(asset("scenes", name + "_small.jpg")).convert()
+                    k = max(box.w / 400, box.h / 225)
+                    im = pygame.transform.smoothscale(im, (int(400 * k) + 1, int(225 * k) + 1))
+                    cut = pygame.Surface(box.size)
+                    cut.blit(im, ((box.w - im.get_width()) // 2, (box.h - im.get_height()) // 2))
+                    self.art.cache[key] = cut
+                s.blit(self.art.cache[key], box)
+            self.put(label, (r.centerx, r.bottom - 42), 20 if tall else 15, "center", big=True, color=GOLD if on else CREAM)
+            self.put("in use" if on else about, (r.centerx, r.bottom - 16), 16 if tall else 15, "center", color=CYAN if on else "#cfe6bf")
+            if on:
+                pygame.draw.rect(s, GOLD, r, 4, border_radius=8)
+            self.buttons.append((r, lambda n=name: self.choose_place(n)))
+        self.button((530, H - 118, 220, 80) if tall else (530, H - 88, 220, 74), "DONE", lambda: self.goto(self.back_to), RED, 30)
 
     # --------------------------------------------------------- tile designs
     def choose_design(self, name):
@@ -811,7 +944,7 @@ class App:
 
     def draw_designs(self):
         s = self.screen
-        s.blit(self.art.img["title"], (0, 0))
+        s.blit(self.art.view("title"), (0, 0))
         tall = H > 700
         pages = (len(DESIGNS) + 5) // 6
         self.put("TILE DESIGNS", (640, 60 if tall else 32), 54 if tall else 38, "center", big=True,
@@ -857,7 +990,7 @@ class App:
 
     def draw_wardrobe(self):
         s = self.screen
-        s.blit(self.art.img["title"], (0, 0))
+        s.blit(self.art.view("title"), (0, 0))
         tall = H > 700
         name = CAST[self.person]
         outfit, number = self.art.wear[name]
@@ -957,7 +1090,7 @@ class App:
 
     def draw_settings(self):
         s = self.screen
-        s.blit(self.art.img["title"], (0, 0))
+        s.blit(self.art.view("title"), (0, 0))
         tall = H > 700
         top = 150 if tall else 14
         slab(s, (150, top, 980, 566), (16, 44, 40, 240), GOLD, 30)
@@ -1024,7 +1157,7 @@ class App:
 
     def draw_sound(self):
         s = self.screen
-        s.blit(self.art.img["title"], (0, 0))
+        s.blit(self.art.view("title"), (0, 0))
         top = 150 if H > 700 else 14
         slab(s, (110, top, 1060, 562), (16, 44, 40, 240), GOLD, 30)
         self.put("SOUND", (640, top + 44), 46, "center", big=True, color=GOLD, outline=5, slant=.2)
@@ -1078,13 +1211,14 @@ class App:
         if self.solid:
             self.draw_solid()
         else:
-            s.blit(self.art.img["table"], (0, 0))
+            s.blit(self.art.view("table"), (0, 0))
             self.draw_centre()
             for seat in range(4):
                 self.draw_side(seat)
             for box in self.marks:
                 pygame.draw.rect(s, PINK, box.inflate(4, 4), 3, border_radius=5)
         self.marks = []
+        weather(s, self.art.place, self.now, W, H, .45)
         self.draw_cards()
         self.draw_hand()
         for seat, text, until in self.bubbles:
@@ -1123,13 +1257,13 @@ class App:
             self.flying = None
         moving = [b for b in self.boxes if self.flying and b.tag == self.flying[0]]
         still = sorted((b for b in self.boxes if b not in moving), key=lambda b: b.order())
-        key = art.design, tuple(b.key() for b in still)
+        key = art.design, art.place, tuple(b.key() for b in still)
         if key != self.layer_key:
             self.layer_key = key
             if len(self.pictures3d) > 700:
                 self.pictures3d = {}
             layer = self.layer or pygame.Surface((W, H))
-            layer.blit(art.img["table3d"], (0, 0))
+            layer.blit(art.view("table3d"), (0, 0))
             shade = pygame.Surface((W, H), pygame.SRCALPHA)
             bw, bh = self.board
             for shape in [table3d.Box(1, "flat", 0, 0, bw + 10, bh + 10, 18).shadow(cam)] + [b.shadow(cam) for b in still]:
@@ -1314,10 +1448,11 @@ class App:
                 ("Auto-pass calls (N)", self.no_calls, self.toggle_calls),
                 ("Yaku list (Y)", None, lambda: self.goto("help")),
                 ("Tile design (D)", None, lambda: self.goto("tiles")),
+                ("Next place (P)", None, self.next_place),
                 ("Characters (O)", None, lambda: self.goto("wardrobe")),
                 ("Settings (S)", None, lambda: self.goto("settings")),
                 ("Quit to title", None, lambda: self.goto("title")))):
-            r = pygame.Rect(1030, 492 + i * 34, 230, 30)
+            r = pygame.Rect(1030, 490 + i * 31, 230, 27)
             hot = r.collidepoint(self.mouse)
             slab(s, r, "#3a7a5c" if hot else "#1d4a40", CYAN if on else "#9cc48a", 10)
             state = "" if on is None else ": on" if on else ": off"
@@ -1613,7 +1748,7 @@ class App:
 
     def draw_final(self):
         s, g = self.screen, self.game
-        s.blit(self.art.img["title"], (0, 0))
+        s.blit(self.art.view("title"), (0, 0))
         order = g.ranking()
         for place in (2, 3, 1, 0):
             seat = order[place]
@@ -1637,7 +1772,7 @@ class App:
     # ----------------------------------------------------------------- help
     def draw_help(self):
         s = self.screen
-        s.blit(self.art.img["title"], (0, 0))
+        s.blit(self.art.view("title"), (0, 0))
         slab(s, (30, 30, 1220, 900), (16, 44, 40, 240), PINK, 30)
         if self.page == 0:
             self.put("HOW TO PLAY", (80, 50), 40, big=True, color=GOLD, slant=.15)
@@ -1699,7 +1834,12 @@ class App:
         self.running = False
 
     def mouse_down(self, pos):
+        if self.scene == "splash":
+            if self.splash and self.now - self.splash_at > .35:
+                self.end_splash()
+            return
         if self.scene == "cover":
+            self.demo = None
             self.sounds.play("card")
             self.goto("title")
             return
@@ -1742,7 +1882,7 @@ class App:
             self.toggle_tv()
         elif k == pygame.K_m:
             self.sounds.on = not self.sounds.on
-        elif self.scene == "cover":
+        elif self.scene in ("cover", "splash"):
             self.mouse_down((0, 0))
         elif self.scene == "gallery":
             if k in (pygame.K_LEFT, pygame.K_RIGHT):
@@ -1751,7 +1891,7 @@ class App:
                 self.goto("title")
         elif self.scene == "sound" and k == pygame.K_ESCAPE:
             self.scene = "settings"
-        elif self.scene in ("tiles", "wardrobe", "settings") and k == pygame.K_ESCAPE:
+        elif self.scene in ("tiles", "wardrobe", "settings", "places") and k == pygame.K_ESCAPE:
             self.scene = self.back_to
         elif self.scene == "help" and k in (pygame.K_ESCAPE, pygame.K_y):
             self.scene = self.back_to
@@ -1760,6 +1900,8 @@ class App:
                 self.toggle_coach()
             elif k == pygame.K_d:
                 self.next_design()
+            elif k == pygame.K_p:
+                self.next_place()
             elif k in (pygame.K_o, pygame.K_s):
                 self.goto("wardrobe" if k == pygame.K_o else "settings")
             elif k == pygame.K_n:
@@ -1816,6 +1958,116 @@ class App:
                 self.window.blit(pygame.transform.smoothscale(self.screen, v.size), v)
             pygame.display.flip()
         pygame.quit()
+
+
+# ------------------------------------------------------------ the preview ---
+class Quiet:
+    """Stands in for the sounds while the preview plays."""
+    on, volume, mode, device = False, 0, "speakers", None
+
+    def play(self, name, seat=None):
+        pass
+
+
+class Demo:
+    """The launcher's preview.  It isn't a film: a second copy of the game plays itself,
+    so it always shows the real thing."""
+    # length, who sits down, places, designs, what to show, caption
+    REEL = [(6.4, ("you", "maya", "julian", "kaede"), ("beach", "sakura", "city", "fest"), ("classic",), "table",
+             "PLAY IN 8 PLACES"),
+            (1.7, ("you", "maya", "julian", "kaede"), ("fest",), ("classic",), ("Riichi", 1), "NEW: MAYA"),
+            (5.6, ("maya", "julian", "goro", "reika"), ("moon",), ("ocean", "gold", "candy", "space"), "table",
+             "16 TILE DESIGNS"),
+            (1.7, ("maya", "you", "julian", "reika"), ("maple",), ("classic",), ("Ron", 2), "NEW: JULIAN"),
+            (6.0, ("julian", "maya", "goro", "you"), ("sakura",), ("classic",), "clothes", "6 CHARACTERS, 20 OUTFITS"),
+            (5.0, ("julian", "reika", "kaede", "maya"), ("snow", "maple"), ("classic", "ice"), "table",
+             "RIICHI IN 3D")]
+    CLOTHES = [("julian", "varsity", 0), ("maya", "overalls", 0), ("goro", "royal", 0), ("reika", "kimono", 3),
+               ("julian", "tux", 0), ("maya", "dress", 8), ("kaede", "puffer", 5), ("you", "dashiki", 0)]
+
+    def __init__(self, app):
+        self.app, self.part, self.start, self.last = app, -1, -99, app.now
+        self.play, self.shown, self.caption = None, None, ""
+
+    def picture(self, now, size):
+        """The preview as it looks now, in the size asked for."""
+        seats = list(CAST)
+        try:
+            if self.play is None or now - self.start > self.REEL[self.part][0]:
+                self.part = (self.part + 1) % len(self.REEL)
+                self.start = now
+                self.begin()
+            elif self.shown and now - self.last < .045:
+                return self.shown       # twenty pictures a second is plenty
+            step, self.last = min(.12, now - self.last), now
+            self.frame(now - self.start, step)
+        finally:
+            seat_people(seats)
+        self.shown = pygame.transform.smoothscale(self.play.screen, size)
+        return self.shown
+
+    def begin(self):
+        length, cast, places, designs, what, self.caption = self.REEL[self.part]
+        app = self.app
+        d = self.play = object.__new__(type(app))
+        d.__dict__.update(app.__dict__)
+        d.settings, d.sounds, d.art = {}, Quiet(), copy.copy(app.art)
+        d.remember = lambda **k: None
+        d.art.wear = checked(None)
+        d.screen = pygame.Surface((W, H)) if self.shown is None else self.canvas
+        self.canvas = d.screen
+        d.mouse, d.tv, d.coach, d.solid, d.demo = (-1, -1), False, False, True, None
+        d.layer = d.layer_key = d.flying = None
+        d.rivers, d.marks, d.buttons, d.pictures3d, d.testing = set(), [], [], {}, []
+        d.art.place, d.art.design = places[0], designs[0]
+        d.seed = 40 + self.part
+        seat_people(list(cast))
+        d.new_game(1)
+        d.shows = []
+        if what == "clothes":
+            d.scene = "wardrobe"
+            d.back_to = "title"
+            return
+        dice = random.Random(self.part)
+        for _ in range(170):            # a few quick turns, so there's something on the table
+            if d.req.type == "hand_over" or sum(len(p.river) for p in d.game.players) >= 26:
+                break
+            if d.req.type == "turn":
+                d.answer(("discard", dice.choice(d.req.options["discard"])))
+            else:
+                d.answer(("pass",))
+        d.shows, d.bubbles, d.subtitle, d.moods = [], [], None, {}
+        if isinstance(what, tuple):
+            d.shows = [dict(type="cutin", seat=what[1], text=what[0], length=9)]
+            d.show_start = None
+
+    def frame(self, t, step):
+        length, cast, places, designs, what, _ = self.REEL[self.part]
+        d = self.play
+        seat_people(list(cast))
+        d.now += step * 1.5 if what == "table" else step
+        d.art.place = places[min(len(places) - 1, int(t / length * len(places)))]
+        d.art.design = designs[min(len(designs) - 1, int(t / length * len(designs)))]
+        if what == "clothes":
+            who, outfit, colour = self.CLOTHES[min(7, int(t / length * 8))]
+            if who not in CAST:
+                seat_people([who] + [c for c in cast if c != who][:3])
+            d.person = CAST.index(who)
+            d.art.wear[who] = outfit, colour
+        elif what == "table" and d.req.type != "hand_over":
+            d.shows = [x for x in d.shows if x["type"] != "card"]
+            d.update()
+            if d.my_go() and d.now >= d.act_at:
+                d.answer(ai.choose(d.game, d.req))
+        else:
+            d.update()
+        if d.req.type in ("hand_over", "game_over") and what == "table" and not d.shows:
+            self.start = -99            # the hand ended early: on to the next part
+        d.draw()
+        if t < .16:                     # a quick flash between parts
+            flash = pygame.Surface((W, H), pygame.SRCALPHA)
+            flash.fill((255, 244, 220, int(220 * (1 - t / .16))))
+            d.screen.blit(flash, (0, 0))
 
 
 if __name__ == "__main__":

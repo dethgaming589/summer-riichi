@@ -166,7 +166,11 @@ class Surface:
         else:
             x, y = dest[0], dest[1]
         if area:
+            if src.alpha < 1:
+                self.cx.globalAlpha = src.alpha
             J.part(self.cx, src.cv, int(x), int(y), *area, src.q)
+            if src.alpha < 1:
+                self.cx.globalAlpha = 1
         else:
             if src.alpha < 1:
                 self.cx.globalAlpha = src.alpha
@@ -196,6 +200,12 @@ def _line(s, color, a, b, width=1):
 def _scale(s, size):
     out = Surface(size, SRCALPHA)
     J.scaled(out.cx, s.cv, out.w, out.h, out.q)
+    return out
+
+
+def _blocky(s, size):
+    out = Surface(size, SRCALPHA)
+    J.blocky(out.cx, s.cv, out.w, out.h)
     return out
 
 
@@ -265,7 +275,7 @@ def _screen(size):
 nothing = lambda *a, **k: None
 _module("storage", load=J.load, save=J.save)
 _module("draw", rect=_rect, polygon=_polygon, circle=_circle, line=_line)
-_module("transform", smoothscale=_scale, scale=_scale, rotate=_rotate)
+_module("transform", smoothscale=_scale, scale=_blocky, rotate=_rotate)
 _module("font", Font=Font)
 _module("image", load=lambda path: Surface(J.size(path).to_py(), canvas=J.image(path)))
 _module("mixer", init=nothing, quit=nothing,

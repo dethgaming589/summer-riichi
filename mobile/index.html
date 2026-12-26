@@ -42,6 +42,7 @@ window.riichi = {
     let cur=s, cw=s.width, ch=s.height;
     while(cw/2>w*q && ch/2>h*q){ const n=mk(Math.ceil(cw/2),Math.ceil(ch/2)), x=n.getContext('2d'); x.imageSmoothingQuality='high'; x.drawImage(cur,0,0,n.width,n.height); cur=n; cw=n.width; ch=n.height; }
     c.drawImage(cur,0,0,w,h); },
+  blocky(c,s,w,h){ c.imageSmoothingEnabled=false; c.drawImage(s,0,0,w,h); c.imageSmoothingEnabled=true; },
   rotated(c,s,a,w,h,sw,sh){ c.save(); c.translate(w/2,h/2); c.rotate(-a*Math.PI/180); c.drawImage(s,-sw/2,-sh/2,sw,sh); c.restore(); },
   metrics(f){ if(!fm[f]){ probe.font=f; const m=probe.measureText('Ag'); fm[f]=[Math.ceil(m.fontBoundingBoxAscent),Math.ceil(m.fontBoundingBoxDescent)]; } return fm[f]; },
   width(f,t){ const k=f+t; if(!(k in wd)){ probe.font=f; wd[k]=probe.measureText(t).width; } return wd[k]; },
@@ -89,7 +90,7 @@ function makeScaler(kind){
         pass(first,input,fb,a,b,-1); pass(last,middle,null,w,h,tick); }
       else pass(plain,input,null,w,h,tick); }, lost: () => gl.isContextLost() };
 }
-const key = p => p.replace(/^.*\/(art|tiles|gallery|outfits)\//,'$1/');
+const key = p => p.replace(/^.*\/(art|tiles|gallery|outfits|scenes|splash)\//,'$1/');
 function fit(){ if(!view) return; if(scaler) scaler.resize(); const k=Math.min(innerWidth/view.width, innerHeight/view.height); view.style.width=view.width*k+'px'; view.style.height=view.height*k+'px';
   view.style.left=(innerWidth-view.width*k)/2+'px'; view.style.top=(innerHeight-view.height*k)/2+'px'; }
 addEventListener('resize', fit);
@@ -106,7 +107,7 @@ const say = t => { document.getElementById('msg').textContent = t; };
 async function start(){
   const list = await (await fetch('game/files.json')).json();
   const py = loadPyodide({indexURL:'pyodide/'});
-  const load = list.images.map(async f => { const i=new Image(); i.src='game/'+f; await i.decode(); imgs[f]=i; });
+  const load = list.images.map(async f => { const i=new Image(); i.src='game/'+f; if(f.startsWith('scenes/')) await new Promise((ok,no)=>{ i.onload=ok; i.onerror=no; }); else await i.decode(); imgs[f]=i; });
   await Promise.all([...load, document.fonts.load('20px Dela','A深'), document.fonts.load('20px Mplus','A第')]);
   for(const n of ['fsr_easu','fsr_rcas','nis','show']) shaders[n] = await (await fetch('game/shaders/'+n+'.glsl')).text();
   shaders.nis_filters = await (await fetch('game/shaders/nis_filters.json')).json();
@@ -124,7 +125,7 @@ def step(dt):
     app.update()
     app.draw()
     app.window.blit(app.screen, (0, 0))
-    return app.scene == 'game' and bool(app.shows or app.flying)
+    return app.scene in ('splash', 'cover') or app.scene == 'game' and bool(app.shows or app.flying)
 step`);
   document.getElementById('wait').remove();
   let busy = false, last = performance.now(); window.frames_ = 0; window.spent = 0;

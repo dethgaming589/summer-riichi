@@ -8,15 +8,19 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 
 ![Gameplay preview](media/preview.gif)
 
-[Watch the full video](media/preview.mp4) (45 seconds, with sound)
+[Watch the full video](media/preview.mp4) (just over a minute, with sound)
 
 | The table | Riichi! |
 |---|---|
 | ![The table](media/table.jpg) | ![Riichi cut-in](media/riichi.jpg) |
 
-| A winning hand | On Android |
+| Launcher with a live preview | Studio splash |
 |---|---|
-| ![Winning hand](media/win.jpg) | ![Phone version](media/phone.jpg) |
+| ![Launcher](media/launcher.jpg) | ![Deth Media splash](media/splash.jpg) |
+
+| Eight places to play | On Android |
+|---|---|
+| ![Places](media/places.jpg) | ![Phone version](media/phone.jpg) |
 
 ## About the game
 
@@ -26,6 +30,9 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 - A 3D table: solid tiles in perspective, standing hands, shadows, and discards that fly in (or switch back to the flat view)
 - Anime cut-ins, yellow subtitles and an episode card before every hand
 - Short games (East only) or full games (East and South)
+- Eight places to play, each with its own view, table and weather: summer garden, moonlit pond, sunset beach, lantern festival, cherry blossoms, maple temple, snow village and city rooftop. Or a new one every hand
+- A launcher screen where the game plays itself as a live preview
+- The DETH MEDIA splash from Royal Rescue, moved to the moonlit pond
 - 16 tile designs, including big easy-to-read numbers
 - A wardrobe: 20 outfits in 12 colours for every character
 - Volume, resolution and full screen settings, up to 2880 x 2160
@@ -73,13 +80,14 @@ Click a tile to discard it and click the buttons to call or win.
 | N | Auto-pass calls (you can still win) |
 | Y | Yaku list |
 | D | Next tile design |
+| P | Next place |
 | O | Characters and outfits |
 | S | Settings: volume, resolution, upscaling, 3D table |
 | T | TV scanlines and grain on/off |
 | M | Sound on/off |
 | F11 | Full screen |
 
-On the phone: tap a tile to lift it, tap it again to discard. Characters, tiles and settings are under Menu.
+On the phone: tap a tile to lift it, tap it again to discard. Characters, tiles, places and settings are under Menu.
 
 ## Rules used
 
@@ -90,7 +98,7 @@ Not included: pao (liability payments), and ron on a closed kan for thirteen orp
 
 ## About the source code
 
-About 3,900 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
+About 4,400 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
 
 ```
 rules.py  ->  engine.py  ->  main.py  ->  phone.py
@@ -106,6 +114,8 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 | `ai.py` | The computer players and the coach. They only use what a real player could see |
 | `main.py` | The window: drawing, sounds, buttons, cut-ins and the menu |
 | `phone.py` | The wide phone layout. Run it on a computer to preview it |
+| `scenery.py` | The places, and the petals, snow, fireflies and fireworks |
+| `splash.py` | The DETH MEDIA card: the void monster, the dragon and the monk |
 | `table3d.py` | The 3D table: a tilted camera and solid tiles, drawn with plain pygame |
 | `upscale.py`, `shaders/` | FSR 1 and NVIDIA Image Scaling on the graphics card |
 | `wardrobe.py` | The characters, outfits, colours and who sits where at the start |
@@ -114,7 +124,7 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 | `run.sh` | Plays from this folder without installing |
 | `linux/` | Builds `SummerRiichi-linux.run`, a single self-installing file |
 | `mobile/` | The Android app and its build script |
-| `art/`, `tiles/`, `fonts/`, `gallery/`, `outfits/` | Pictures and fonts used in the game |
+| `art/`, `tiles/`, `fonts/`, `gallery/`, `outfits/`, `scenes/`, `splash/` | Pictures and fonts used in the game |
 | `media/` | The preview pictures and video on this page |
 
 **How a game runs:** `Game.run()` in `engine.py` pauses whenever somebody has to choose, and hands out a list of legal moves. The window answers for you and `ai.py` answers for the rivals, so everyone plays by the same rules.
@@ -125,6 +135,8 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 
 **How the 3D works:** `table3d.py` keeps every tile as a box in table coordinates and works out where its corners land on the screen. Tiles that aren't moving are drawn once and reused, so it stays light. Change `camera` in `main.py` to tilt or zoom the view.
 
+**How the launcher preview works:** it isn't a video file. `Demo` in `main.py` runs a second, silent copy of the game that the computer plays, so it always matches the real thing.
+
 **How upscaling works:** the game paints itself at 1280 x 960 and the graphics card enlarges it. The two shaders come from AMD's and NVIDIA's own source code. DLSS and XeSS aren't included: they are closed source and need motion data from a 3D engine.
 
 **Easy things to change:** `PEOPLE` in `wardrobe.py` holds the character names and card colours. `LINES` and `TITLES` near the top of `main.py` hold what they say and the episode titles.
@@ -132,7 +144,7 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 **Windows build:**
 
 ```
-pyinstaller --onefile --windowed --name SummerRiichi --icon icon.ico --add-data "art;art" --add-data "tiles;tiles" --add-data "fonts;fonts" --add-data "gallery;gallery" --add-data "outfits;outfits" --add-data "shaders;shaders" --hidden-import glcontext main.py
+pyinstaller --onefile --windowed --name SummerRiichi --icon icon.ico --add-data "art;art" --add-data "tiles;tiles" --add-data "fonts;fonts" --add-data "gallery;gallery" --add-data "outfits;outfits" --add-data "shaders;shaders" --add-data "scenes;scenes" --add-data "splash;splash" --hidden-import glcontext main.py
 ```
 
 ## Credits

@@ -5,13 +5,13 @@ cd "$(dirname "$0")/.."
 unset LD_PRELOAD LD_LIBRARY_PATH
 OUT=$(mktemp -d)
 python3 -m PyInstaller --noconfirm --clean --onedir --windowed --name SummerRiichi \
-    --add-data "$PWD/art:art" --add-data "$PWD/tiles:tiles" --add-data "$PWD/fonts:fonts" --add-data "$PWD/gallery:gallery" --add-data "$PWD/outfits:outfits" --add-data "$PWD/shaders:shaders" --hidden-import glcontext \
+    --add-data "$PWD/art:art" --add-data "$PWD/tiles:tiles" --add-data "$PWD/fonts:fonts" --add-data "$PWD/gallery:gallery" --add-data "$PWD/outfits:outfits" --add-data "$PWD/shaders:shaders" --add-data "$PWD/scenes:scenes" --add-data "$PWD/splash:splash" --hidden-import glcontext \
     --exclude-module numpy --exclude-module tkinter --exclude-module PIL --exclude-module cv2 \
     --distpath "$OUT/dist" --workpath "$OUT/work" --specpath "$OUT" main.py
 P="$OUT/payload"
 mkdir "$P"
 mv "$OUT/dist/SummerRiichi" "$P/game"
-rm -f "$P"/game/_internal/art/*_phone.png
+rm -f "$P"/game/_internal/art/*_phone.png "$P"/game/_internal/scenes/*_phone.jpg
 # these must come from the player's own system, or graphics drivers can fail
 rm -f "$P"/game/_internal/libstdc++.so* "$P"/game/_internal/libgcc_s.so* "$P"/game/_internal/libz.so*
 # libraries this computer forces into every program don't belong in the game
