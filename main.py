@@ -16,7 +16,7 @@ import rules as R
 import table3d
 import upscale
 from scenery import EVERY, LABELS, PLACES, weather
-from splash import LENGTH as SPLASH_LENGTH, Splash
+from splash import CUES, LENGTH as SPLASH_LENGTH, Splash
 from rules import kind, tile_name
 from wardrobe import BODY, COLOURS, OUTFITS, PEOPLE, SEATS, checked, colour_of, seated
 from yaku import YAKU, english
@@ -191,8 +191,7 @@ class Sounds:
             "call": make(.3, lambda t: (noise() * .4 + saw(220 + 900 * t, t) * .4) * math.exp(-t * 9)),
             "sting": make(1.1, lambda t: (noise() * .6 * math.exp(-t * 16)
                           + sum(saw(f, t) for f in (110, 220, 329.6, 440, 659.3)) * .13) * math.exp(-t * 3)),
-            "roar": make(1.9, lambda t: (noise() * .5 * (t / .5 if t < .5 else 1) + saw(46 + 26 * math.sin(t * 5), t) * .5)
-                         * math.exp(-max(0, t - .7) * 3) * .8),
+            "poof": make(.5, lambda t: (noise() * .7 + tone(150 - 170 * t, t) * .6) * min(1, t * 90) * math.exp(-t * 9)),
             "card": make(1.3, lambda t: sum(tone(f, t) for f in (392, 587.3, 784)) * .2 * math.exp(-t * 2.6)),
         }
 
@@ -772,8 +771,7 @@ class App:
         if self.splash is None:
             self.splash = Splash(asset("splash"), (W, H))
             self.splash_at = self.now
-            self.sounds.play("roar")
-            self.splash_cues = [(70 / 60, "sting"), (172 / 60, "card")]
+            self.splash_cues = [(when / 60, sound) for when, sound in CUES]
             place, self.art.place = self.art.place, "moon"
             self.splash_view = self.art.view("title")
             self.art.place = place

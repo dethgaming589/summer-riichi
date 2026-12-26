@@ -32,7 +32,7 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 - Short games (East only) or full games (East and South)
 - Eight places to play, each with its own view, table and weather: summer garden, moonlit pond, sunset beach, lantern festival, cherry blossoms, maple temple, snow village and city rooftop. Or a new one every hand
 - A launcher screen where the game plays itself as a live preview
-- The DETH MEDIA splash from Royal Rescue, moved to the moonlit pond
+- A DETH MEDIA splash where a ninja summons the words at the moonlit pond
 - 16 tile designs, including big easy-to-read numbers
 - A wardrobe: 20 outfits in 12 colours for every character
 - Volume, resolution and full screen settings, up to 2880 x 2160
@@ -115,7 +115,7 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 | `main.py` | The window: drawing, sounds, buttons, cut-ins and the menu |
 | `phone.py` | The wide phone layout. Run it on a computer to preview it |
 | `scenery.py` | The places, and the petals, snow, fireflies and fireworks |
-| `splash.py` | The DETH MEDIA card: the void monster, the dragon and the monk |
+| `splash.py` | The DETH MEDIA card: the ninja, the dragon and the monk |
 | `table3d.py` | The 3D table: a tilted camera and solid tiles, drawn with plain pygame |
 | `upscale.py`, `shaders/` | FSR 1 and NVIDIA Image Scaling on the graphics card |
 | `wardrobe.py` | The characters, outfits, colours and who sits where at the start |

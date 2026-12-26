@@ -1,6 +1,6 @@
 """The DETH MEDIA card, brought over from Royal Rescue and moved to the moonlit pond.
 
-The void monster speaks the words, then a dragon and a monk fall asleep on top of them.
+A ninja summons the words, then a dragon and a monk fall asleep on top of them.
 Everything is timed in sixtieths of a second, as in the original."""
 import math
 import os
@@ -9,7 +9,16 @@ import random
 import pygame
 
 LENGTH = 420 / 60
-FRAMES, CELL = 40, (200, 233)           # the monster: 12 pictures a second, 200 x 233 each
+DOT = 3                                 # one pixel of the drawings is three on the original card
+NINJA, SMOKE, CIRCLE = (112, 108), (128, 96), (176, 58)     # the size of one picture in each sheet
+GROUND, SPOT, ASIDE = 588, 300, -62     # his feet, where he summons, and where he watches from
+# when each picture of the ninja starts: he drops in, makes four signs, and slams the ground
+MOVES = ((0, 0), (6, 1), (12, 2), (20, 3), (28, 4), (36, 5), (44, 6), (51, 7), (58, 8), (68, 9), (78, 10), (88, 9),
+         (96, 11), (118, 12))
+# puffs of smoke: when, where, how high, how big
+PUFFS = ((11, SPOT, 0, .8), (59, SPOT - 90, 4, 1.2), (60, SPOT + 90, 4, 1.2), (63, SPOT, 30, 1.45),
+         (74, SPOT, 90, 1.25), (117, ASIDE, 0, .7), (382, ASIDE, 50, 1.15))
+CUES = ((11, "poof"), (58, "poof"), (70, "sting"), (172, "card"), (384, "poof"))
 
 
 def clamp(v):
@@ -23,7 +32,8 @@ class Splash:
         self.k = 1.25 if self.h > 700 else .84
         self.left, self.top = self.w / 2 - 300 * self.k, (24 if self.h > 700 else -6)
         load = lambda n: pygame.image.load(os.path.join(folder, n + ".png")).convert_alpha()
-        self.monster = load("monster")
+        self.sheets = {n: load(n) for n in ("ninja", "smoke", "circle")}
+        self.cells = {}
         shrink = self.k / 1.25
         self.words = []
         for n in ("deth", "media"):
@@ -36,7 +46,6 @@ class Splash:
                              "dragon0", "dragon1", "dragon_shade", "dragon_edge",
                              "monk0", "monk1", "monk_shade", "monk_edge"))}
         self.puffs = {}
-        self.cell = None                # the monster picture on show now
 
     def spot(self, x, y):
         return self.left + x * self.k, self.top + y * self.k
@@ -50,7 +59,9 @@ class Splash:
         dark = 70 + int(110 * (1 - clamp(t / 40)))      # the night comes up out of the dark
         shade.fill((6, 8, 26, dark))
         s.blit(shade, (0, 0))
-        self.draw_monster(s, int(t // 5))
+        self.draw_circle(s, t)
+        if t < 96:
+            self.draw_ninja(s, t)
         for i, (word, home) in enumerate(zip(self.words, (290, 440))):
             out = clamp((t - 70 - i * 22) / 50)
             if not out:
@@ -62,17 +73,57 @@ class Splash:
             im.set_alpha(int(255 * fade))
             x, y = self.spot(300, 570 + (home - 570) * ease - math.sin(out * math.pi) * 40)
             s.blit(im, (x - im.get_width() / 2, y - im.get_height() / 2))
+        if t >= 96:                     # by now he's in front of the words
+            self.draw_ninja(s, t)
+        self.draw_smoke(s, t)
         if t >= 172:
             self.draw_sleepers(s, t, fade)
 
-    def draw_monster(self, s, n):
-        if not 0 <= n < FRAMES:
+    def cell(self, sheet, size, n, scale=1.0):
+        """One picture from a sheet, blown up into square pixels.  Recent ones are kept."""
+        key = sheet, n, round(scale, 2)
+        if key not in self.cells:
+            if len(self.cells) > 24:
+                del self.cells[next(iter(self.cells))]
+            cut = pygame.Surface(size, pygame.SRCALPHA)
+            cut.blit(self.sheets[sheet], (0, 0), (n % 8 * size[0], n // 8 * size[1], *size))
+            k = DOT * self.k * scale
+            self.cells[key] = pygame.transform.scale(cut, (max(1, int(size[0] * k)), max(1, int(size[1] * k))))
+        return self.cells[key]
+
+    def draw_circle(self, s, t):
+        """The summoning circle: it opens under his palm and closes once the words are out."""
+        size = clamp((t - 58) / 12) - clamp((t - 170) / 20)
+        if size <= 0:
             return
-        if self.cell is None or self.cell[0] != n:
-            cut = pygame.Surface(CELL, pygame.SRCALPHA)
-            cut.blit(self.monster, (0, 0), (n % 8 * CELL[0], n // 8 * CELL[1], *CELL))
-            self.cell = n, pygame.transform.scale(cut, (int(600 * self.k), int(700 * self.k)))
-        s.blit(self.cell[1], (self.left, self.top))
+        im = self.cell("circle", CIRCLE, int(t // 5) % 8, max(.1, round(size * 6) / 6) * 1.05)
+        x, y = self.spot(SPOT, GROUND + 4)
+        s.blit(im, (x - im.get_width() / 2, y - im.get_height() / 2))
+
+    def draw_ninja(self, s, t):
+        if t >= 394:                    # gone in a puff of smoke
+            return
+        n = [m for start, m in MOVES if t >= start][-1]
+        x, y = SPOT, GROUND
+        if t < 12:                      # dropping in
+            y -= 420 * (1 - t / 12)
+        elif 96 <= t < 118:             # a leap to the side, out of the way
+            u = (t - 96) / 22
+            x, y = SPOT + (ASIDE - SPOT) * u, y - 150 * math.sin(math.pi * u)
+        elif t >= 118:
+            x = ASIDE
+            n = 15 if t % 130 < 7 else 12 + int(t // 9) % 3     # watching, scarf in the wind
+        im = self.cell("ninja", NINJA, n)
+        x, y = self.spot(x, y)
+        s.blit(im, (x - im.get_width() * 48 / 112, y - im.get_height() * 103 / 108))
+
+    def draw_smoke(self, s, t):
+        for start, x, high, scale in PUFFS:
+            n = int((t - start) // 5)
+            if 0 <= n < 7:
+                im = self.cell("smoke", SMOKE, n, scale)
+                px, py = self.spot(x, GROUND + 12 - high)
+                s.blit(im, (px - im.get_width() / 2, py - im.get_height() * .86))
 
     def draw_sleepers(self, s, t, fade):
         breath = int(t // 45) % 2
