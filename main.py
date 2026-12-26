@@ -1193,6 +1193,8 @@ class App:
             self.splash = Splash(asset("splash"), (W, H))
             self.splash_at = self.now
             self.splash_cues = [(when / 60, sound) for when, sound in CUES]
+        elif (self.splash.w, self.splash.h) != (W, H):  # the screen was turned while it played
+            self.splash = Splash(asset("splash"), (W, H))
         t = self.now - self.splash_at
         while self.splash_cues and t >= self.splash_cues[0][0]:
             self.sounds.play(self.splash_cues.pop(0)[1])

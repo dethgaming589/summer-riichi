@@ -11,15 +11,13 @@ import pygame
 import main
 import table3d
 import rules as R
-from main import (App, CAST, COLORS, CREAM, CYAN, GOLD, GREEN, INK, KANA, NAMES, PINK, RED,
+from main import (App, CAST, COLORS, CREAM, CYAN, GOLD, INK, KANA, NAMES, PINK, RED,
                   rotate, slab)
-from rules import kind, tile_name
+from rules import kind
 from tall import Upright
 from yaku import YAKU, english
 
-main.H = 592                            # a wide screen instead of 4:3
-main.CY = 226
-W, H, CX, CY = main.W, main.H, main.CX, main.CY
+W, H, CX, CY = 1280, 592, 640, 226      # a wide screen instead of 4:3
 TW, TH = 40, 53                         # river tiles
 HAND = 84                               # width of the tiles in your hand
 
@@ -34,6 +32,7 @@ class PhoneApp(App):
     crowd = tuple((-4 + i * 212, 370, 268) for i in range(6))
 
     def __init__(self, *args, **kw):
+        main.H, main.CY = H, CY
         super().__init__(*args, **kw)
         self.art.img["tv"] = self.art.img["tv_phone"]
         self.art.phone, self.art.views = True, {}
@@ -216,19 +215,14 @@ class PhoneApp(App):
         tall = wh >= ww
         self.__class__ = UprightPhone if tall else PhoneApp
         if tall:
-            k = min(ww / 720, wh / 1280)
-            self.notch = math.ceil(top / k)
-            main.W, main.H = 720, max(1280, min(1760, int(wh / k)))
-            main.CX = 360
-            self.ox, self.oy, self.slack = max(0, round((ww / k - 720) / 2)), max(0, round((wh / k - main.H) / 2)), 0
-            self.measure()
+            k = self.stand_up(ww, wh, top)
         else:
             main.W, main.H, main.CX, main.CY, self.notch = W, H, CX, CY, 0
             k = min((ww - 2 * safe) / W, wh / H)
             self.ox = max(0, min(W, round((ww / k - W) / 2)))
             self.oy = max(0, min(H, round((wh / k - H) / 2)))
             self.slack = max(0, self.ox - math.ceil(safe / k))
-            self.__dict__.pop("camera", None)
+            self.lie_down()
         if hasattr(pygame, "set_sharpness"):
             # the phone's real pixels for each step of the stage; more than 2.4 can't be seen
             pygame.set_sharpness(max(.5, min(2.4, k * pygame.density()) * self.LEVELS[self.level]))
@@ -237,6 +231,11 @@ class PhoneApp(App):
             self.forget_pictures()
         self.new_picture()
         return True
+
+    def lie_down(self):
+        """Forgets the places that were worked out for an upright screen."""
+        for name in ("camera", "video", "logo", "crowd"):
+            self.__dict__.pop(name, None)
 
     level, slow = 0, ()
 
@@ -249,7 +248,7 @@ class PhoneApp(App):
         if self.art:
             self.art.cache.clear()
             self.art.wides.clear()
-            self.art.tall, self.art.camera = isinstance(self, UprightPhone), self.camera
+            self.art.tall, self.art.camera = isinstance(self, Upright), self.camera
             self.pictures3d, self.demo, self.flying, self.focus_at = {}, None, None, None
             self.dragging = False
 

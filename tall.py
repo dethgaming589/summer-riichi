@@ -13,7 +13,7 @@ import music
 import table3d
 import rules as R
 from main import (App, CAST, COLORS, COLOURS, CREAM, CYAN, GOLD, INK, KANA, NAMES, OUTFITS, PEOPLE, PINK, RED,
-                  colour_of, rotate, slab)
+                  colour_of, slab)
 from rules import kind
 from wardrobe import BODY
 from yaku import YAKU, english
@@ -28,6 +28,15 @@ class Upright:
     board = 204, 204
     throw = 270, 270
     solid = property(lambda self: True, lambda self, on: self.__dict__.update(solid=on))    # the table is always 3D here
+
+    def stand_up(self, ww, wh, top=0):
+        """Makes the stage fit an upright screen.  Returns how many of its pixels each step takes."""
+        k = min(ww / W, wh / 1280)
+        self.notch = math.ceil(top / k)
+        main.W, main.H, main.CX = W, max(1280, min(1760, int(wh / k))), CX
+        self.ox, self.oy, self.slack = max(0, round((ww / k - W) / 2)), max(0, round((wh / k - main.H) / 2)), 0
+        self.measure()
+        return k
 
     def measure(self):
         """Works out where everything goes for this height."""
@@ -57,7 +66,7 @@ class Upright:
             self.art.shelf = self.strip_y - 4
 
     def note_at(self):
-        return self.notch
+        return self.dora_y + 90 if self.scene == "game" else self.notch      # never over anybody's face
 
     # ------------------------------------------------------------- helpers
     def heading(self, text, y, size=46):
@@ -596,7 +605,7 @@ class Upright:
         if subtitle and subtitle[1] > self.now and (self.req.type in ("turn", "call") or self.shows) and not (
                 self.shows and self.shows[0]["type"] == "card"):
             lines = self.wrap(subtitle[0], 32, 660, False)
-            y = main.CY + 260 if self.shows else self.dora_y + 112
+            y = main.CY + 260 if self.shows else self.dora_y + 150
             for line in lines:
                 self.put(line, (CX, y), 32, "center", color="#ffee55", outline=4, edge="#101010", slant=.15)
                 y += 40
