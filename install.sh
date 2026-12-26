@@ -31,7 +31,7 @@ trap 'rm -rf "$new"' EXIT
 rm -rf "$new"
 mkdir -p "$new/game" "$data/applications" "$icons/256x256/apps" "$icons/512x512/apps" "$HOME/.local/bin"
 cp "$here"/*.py "$here/requirements.txt" "$new/game/"
-cp -r "$here/art" "$here/tiles" "$here/fonts" "$here/gallery" "$here/outfits" "$here/shaders" "$here/scenes" "$here/splash" "$new/game/"
+cp -r "$here/art" "$here/tiles" "$here/fonts" "$here/gallery" "$here/outfits" "$here/shaders" "$here/scenes" "$here/splash" "$here/music" "$new/game/"
 cp "$here/install.sh" "$new/install.sh"
 python3 -m venv "$new/env"
 "$new/env/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary=:all: -r "$here/requirements.txt"

@@ -12,6 +12,7 @@ import pygame
 
 import ai
 import engine
+import music
 import rules as R
 import table3d
 import upscale
@@ -129,7 +130,7 @@ class Sounds:
     Nothing here is Dolby: these are the game's own speaker, headphone and 5.1
     mixes.  A device with Dolby switched on can process them like any other sound.
     """
-    RATE = 22050
+    RATE = 44100                        # good enough for music; the effects are made at half that
     MODES = [("speakers", "SPEAKERS", "Clear left and right"),
              ("headphones", "HEADPHONES", "3D sound around you"),
              ("surround", "SURROUND 5.1", "For home cinema speakers")]
@@ -155,7 +156,7 @@ class Sounds:
         for device in dict.fromkeys((self.device, None)):
             for ch in dict.fromkeys((channels, 2)):
                 try:
-                    pygame.mixer.init(self.RATE, -16, ch, 512, devicename=device, allowedchanges=0)
+                    pygame.mixer.init(self.RATE, -16, ch, 1024, devicename=device, allowedchanges=0)
                     self.works = True
                     break
                 except pygame.error:    # no such device, or no sound card at all
@@ -176,7 +177,7 @@ class Sounds:
             return []
 
     def make_all(self):
-        rate = pygame.mixer.get_init()[0]
+        rate = pygame.mixer.get_init()[0] // (1 if self.placed else 2)
         rnd = random.Random(3)
 
         def make(length, fn):
@@ -238,8 +239,12 @@ class Sounds:
         channels = 2 if not self.works else pygame.mixer.get_init()[2]
         parts = self.mix(name, seat, channels)
         data = array.array("h", bytes(2 * len(parts) * len(parts[0])))
+        data = data + data              # twice the rate: a halfway step goes between every two samples
         for c, part in enumerate(parts):
-            data[c::len(parts)] = array.array("h", [int(max(-1, min(1, v)) * 16000) for v in part])
+            whole = [int(max(-1, min(1, v)) * 16000) for v in part]
+            n = len(parts)
+            data[c::n * 2] = array.array("h", whole)
+            data[c + n::n * 2] = array.array("h", [(a + b) // 2 for a, b in zip(whole, whole[1:] + whole[-1:])])
         return data
 
     def play(self, name, seat=None):
@@ -483,6 +488,10 @@ class App:
         volume = self.settings.get("volume")
         if isinstance(volume, (int, float)) and 0 <= volume <= 1:
             self.sounds.volume = volume
+        self.music = music.Music(asset("music"), self.settings)
+        self.music.master = self.sounds.volume
+        self.slider_for, self.music_at = "sounds", 0.0
+        self.song_page = 0
         self.tv = self.settings.get("tv") is not False
         self.solid = self.settings.get("solid") is not False   # the 3D table
         self.boxes, self.marks, self.pictures3d = [], [], {}
@@ -681,6 +690,10 @@ class App:
                 and self.scene == "game")
 
     def update(self):
+        if self.scene != "splash":     # music starts once the splash is over
+            if self.music.tick(self.now, min(.2, max(0, self.now - self.music_at))):
+                self.remember(**self.music.saved())
+        self.music_at = self.now
         while self.testing and self.now >= self.testing[0][0]:
             self.sounds.play("call", self.testing.pop(0)[1])
         if self.scene != "game":
@@ -750,9 +763,10 @@ class App:
     # --------------------------------------------------------------- scenes
     def draw(self):
         self.buttons = []
-        {"splash": self.draw_splash, "places": self.draw_places, "cover": self.draw_cover, "tiles": self.draw_designs,
+        {"splash": self.draw_splash, "places": self.draw_places, "music": self.draw_music, "cover": self.draw_cover, "tiles": self.draw_designs,
          "wardrobe": self.draw_wardrobe, "settings": self.draw_settings, "sound": self.draw_sound, "gallery": self.draw_gallery,
          "title": self.draw_title, "game": self.draw_game, "help": self.draw_help}[self.scene]()
+        self.draw_song_note()
         if self.tv and not self.card_draws_tv():
             tick = int(self.now * 12)   # film grain moves at animation speed
             r = random.Random(tick)
@@ -1069,13 +1083,20 @@ class App:
     def set_volume(self, volume):
         self.sounds.volume = max(0, min(1, round(volume, 2)))
         self.sounds.on = True
+        self.music.master = self.sounds.volume
+        self.music.set_loudness()
+
+    def set_music_volume(self, volume):
+        self.music.volume = max(0, min(1, round(volume, 2)))
+        self.music.set_loudness()
 
     def step_volume(self, step):
         self.set_volume(self.sounds.volume + step)
         self.remember(volume=self.sounds.volume)
 
     def drag_volume(self, pos):
-        self.set_volume((pos[0] - self.slider.x) / self.slider.w)
+        amount = (pos[0] - self.slider.x) / self.slider.w
+        self.set_music_volume(amount) if self.slider_for == "music" else self.set_volume(amount)
 
     def toggle_tv(self):
         self.tv = not self.tv
@@ -1098,7 +1119,7 @@ class App:
         self.put("VOLUME", (196, y), 25, "midleft", big=True)
         v = self.sounds.volume if self.sounds.on else 0
         self.button((450, y - 31, 74, 62), "-", lambda: self.step_volume(-.1), "#7d3fa0", 36)
-        self.slider = pygame.Rect(552, y - 14, 340, 28)
+        self.slider, self.slider_for = pygame.Rect(552, y - 14, 340, 28), "sounds"
         pygame.draw.rect(s, INK, self.slider.inflate(8, 8), border_radius=18)
         pygame.draw.rect(s, "#3a7a5c", self.slider, border_radius=14)
         if v > 0:
@@ -1123,13 +1144,161 @@ class App:
         self.put("LOOK", (196, y), 25, "midleft", big=True)
         self.button((450, y - 31, 262, 62), "3D TABLE: " + ("ON" if self.solid else "OFF"), self.toggle_solid, "#17666b", 22)
         self.button((732, y - 31, 262, 62), "OLD TV: " + ("ON" if self.tv else "OFF"), self.toggle_tv, "#17666b", 22)
-        self.button((370, top + 466, 260, 76), "SOUND", self.open_sound, "#c2453a", 30)
-        self.button((660, top + 466, 260, 76), "DONE", lambda: self.goto(self.back_to), RED, 32)
+        self.button((236, top + 466, 250, 76), "MUSIC", self.open_music, "#7d3fa0", 30)
+        self.button((516, top + 466, 250, 76), "SOUND", self.open_sound, "#c2453a", 30)
+        self.button((796, top + 466, 250, 76), "DONE", lambda: self.goto(self.back_to), RED, 32)
 
     def toggle_solid(self):
         self.solid = not self.solid
         self.layer_key = None
         self.remember(solid=self.solid)
+
+    # --------------------------------------------------------------- music
+    def open_music(self):
+        self.music.look_for_songs()
+        self.show_current_song()
+        self.scene = "music"
+
+    def show_current_song(self):
+        songs = self.music.songs()
+        self.song_page = songs.index(self.music.current) // 8 if self.music.current in songs else 0
+
+    def music_do(self, what, *args):
+        """Does something with the music, then remembers how things stand."""
+        what(*args)
+        self.remember(**self.music.saved())
+
+    def next_song(self, way=1):
+        if self.music.on:
+            self.music.step(way, self.now)
+        else:
+            self.music_do(self.music.switch, True, self.now)
+        self.show_current_song()
+
+    def pick_song(self, song):
+        self.music.on = True
+        self.music.bad.discard(song[1])
+        self.music_do(self.music.play, song, self.now)
+
+    def pick_source(self, source):
+        self.music_do(self.music.choose_source, source, self.now)
+        self.show_current_song()
+
+    def flip_shuffle(self):
+        self.music.shuffle = not self.music.shuffle
+        self.remember(shuffle=self.music.shuffle)
+
+    def short(self, text, size, width):
+        """Cuts a long name so it fits."""
+        if self.art.font(size).size(text)[0] <= width:
+            return text
+        while text and self.art.font(size).size(text + "...")[0] > width:
+            text = text[:-1]
+        return text + "..."
+
+    def draw_music(self):
+        s, m = self.screen, self.music
+        s.blit(self.art.view("title"), (0, 0))
+        weather(s, self.art.place, self.now, W, H, .8, 200)
+        tall = H > 700
+        top = 150 if tall else 8
+        slab(s, (40, top, 1200, 576), (16, 44, 40, 240), GOLD, 30)
+        self.put("MUSIC", (350, top + 40), 44, "center", big=True, color=GOLD, outline=5, slant=.2)
+        # what's playing, with buttons round it
+        box = pygame.Rect(96, top + 80, 510, 92)
+        pygame.draw.rect(s, INK, box, border_radius=14)
+        name = m.current[0] if m.current else "Nothing to play"
+        self.put("Now playing" if m.on and m.started else "Music is off" if not m.on else "", (box.x + 20, box.y + 12), 17, color=GOLD)
+        self.put(self.short(name, 25, 400), (box.x + 20, box.y + 40), 25, color=CREAM if m.on else "#8fb09a")
+        if m.on and m.started:          # little bars that dance
+            for i in range(5):
+                h = 10 + int(18 * abs(math.sin(self.now * (3 + i * .7) + i)))
+                pygame.draw.rect(s, CYAN, (box.right - 70 + i * 11, box.bottom - 18 - h, 7, h), border_radius=2)
+        y = top + 188
+        self.button((96, y, 110, 64), "BACK", lambda: self.next_song(-1), "#7d3fa0", 22)
+        self.button((222, y, 258, 64), "MUSIC: " + ("ON" if m.on else "OFF"),
+                    lambda: self.music_do(m.switch, not m.on, self.now), "#17666b", 24)
+        self.button((496, y, 110, 64), "NEXT", self.next_song, "#7d3fa0", 22)
+        y = top + 296
+        self.put("VOLUME", (96, y), 21, "midleft", big=True)
+        self.slider, self.slider_for = pygame.Rect(236, y - 13, 280, 26), "music"
+        pygame.draw.rect(s, INK, self.slider.inflate(8, 8), border_radius=18)
+        pygame.draw.rect(s, "#3a7a5c", self.slider, border_radius=13)
+        if m.volume > 0:
+            pygame.draw.rect(s, GOLD, (self.slider.x, self.slider.y, max(26, int(280 * m.volume)), 26), border_radius=13)
+        knob = (int(self.slider.x + 280 * m.volume), self.slider.centery)
+        pygame.draw.circle(s, INK, knob, 22)
+        pygame.draw.circle(s, CREAM, knob, 17)
+        self.put(f"{round(m.volume * 100)}%", (606, y), 23, "midright", color=CYAN)
+        y = top + 336
+        for i, (key, label) in enumerate(music.SOURCES):
+            r = pygame.Rect(96 + i * 172, y, 162, 60)
+            self.button(r, label, lambda k=key: self.pick_source(k), "#286152" if m.source == key else "#173d36", 19)
+            if m.source == key:
+                pygame.draw.polygon(s, GOLD, [(r.x + 14, r.y), (r.right, r.y), (r.right - 14, r.bottom), (r.x, r.bottom)], 5)
+        y = top + 412
+        self.button((96, y, 246, 60), "ADD MY SONGS", lambda: self.music_do(m.add), "#c2453a", 20)
+        self.button((360, y, 246, 60), "SHUFFLE: " + ("ON" if m.shuffle else "OFF"), self.flip_shuffle, "#17666b", 20)
+        if m.phone:
+            lines = ["Pick songs from your phone. The game keeps its own copies.", "Tap X next to one of your songs to take it out."]
+        else:
+            where = m.my_folder().replace(os.path.expanduser("~"), "~", 1)
+            lines = ["Drop songs or a folder on this window, or put them in:", self.short(where, 17, 500)]
+        for i, line in enumerate([m.message, lines[1]] if m.message else lines):
+            self.put(self.short(line, 17, 512), (351, top + 494 + i * 24), 17, "center", color=GOLD if m.message and not i else "#cfe6bf")
+        # the list
+        songs = m.songs()
+        pages = max(1, (len(songs) + 7) // 8)
+        self.song_page = min(self.song_page, pages - 1)
+        for i, song in enumerate(songs[self.song_page * 8:][:8]):
+            r = pygame.Rect(650, top + 28 + i * 54, 536, 48)
+            on, hot = song == m.current, r.collidepoint(self.mouse)
+            pygame.draw.rect(s, "#286152" if on or hot else "#173d36", r, border_radius=10)
+            number = self.song_page * 8 + i + 1
+            self.put(str(number), (r.x + 44, r.centery), 19, "midright", color=GOLD if on else "#8fb09a")
+            own = song in m.mine
+            self.put(self.short(song[0], 21, 372 if own else 440), (r.x + 60, r.centery), 21, "midleft",
+                     color=PINK if song[1] in m.bad else GOLD if on else CREAM)
+            if on:
+                pygame.draw.rect(s, GOLD, r, 3, border_radius=10)
+            self.buttons.append((r, lambda q=song: self.pick_song(q)))
+            if own and m.phone:
+                x = pygame.Rect(r.right - 52, r.y + 4, 44, 40)
+                pygame.draw.rect(s, "#5b4030", x, border_radius=8)
+                self.put("X", x.center, 20, "center")
+                self.buttons.append((x, lambda q=song: self.take_out(q)))
+            elif own:
+                self.put("mine", (r.right - 16, r.centery), 16, "midright", color=CYAN)
+        if not songs:
+            self.put("No songs of yours yet", (918, top + 190), 26, "center", color=GOLD)
+            self.put("Press ADD MY SONGS to get started", (918, top + 230), 20, "center")
+        y = top + 482
+        if pages > 1:
+            turn = lambda d: setattr(self, "song_page", (self.song_page + d) % pages)
+            self.button((650, y, 74, 64), "<", lambda: turn(-1), "#7d3fa0", 32)
+            self.put(f"{self.song_page + 1} / {pages}", (782, y + 32), 22, "center")
+            self.button((840, y, 74, 64), ">", lambda: turn(1), "#7d3fa0", 32)
+        self.button((940, y, 246, 64), "DONE", lambda: setattr(self, "scene", "settings"), RED, 30)
+
+    def take_out(self, song):
+        """Phone only: forgets the app's copy of a song."""
+        self.music.phone.forget(song[1][5:])
+        if song == self.music.current:
+            self.music.current = None
+            self.music.step(1, self.now)
+
+    def draw_song_note(self):
+        """The name of a new song slides in for a few seconds."""
+        t = self.now - self.music.changed
+        if not (self.music.on and self.music.current and 0 <= t < 4.2) or self.scene in ("splash", "cover", "music") \
+                or H < 700 and self.scene != "game":    # a phone has no room to spare elsewhere
+            return
+        name = "♪ " + self.short(self.music.current[0], 19, 330)
+        w = self.art.font(19).size(name)[0] + 48
+        out = max(0, 1 - t / .3) ** 2 + max(0, (t - 3.9) / .3)
+        r = pygame.Rect(640 - w // 2, int(6 - 60 * out), w, 40)
+        slab(self.screen, r, "#17322c", GOLD, 10)
+        self.put(name, r.center, 19, "center", color=CREAM)
 
     def open_sound(self):
         self.device_list = self.sounds.devices()
@@ -1138,6 +1307,7 @@ class App:
     def choose_sound(self, mode):
         self.sounds.mode = mode
         self.sounds.open()
+        self.music.resume()
         self.remember(sound=mode)
         self.test_sound()
 
@@ -1146,6 +1316,7 @@ class App:
         at = names.index(self.sounds.device) if self.sounds.device in names else 0
         self.sounds.device = names[(at + step) % len(names)]
         self.sounds.open()
+        self.music.resume()
         self.remember(device=self.sounds.device)
         self.test_sound()
 
@@ -1845,7 +2016,7 @@ class App:
             if self.show_start is not None and self.now - self.show_start > .25:
                 self.end_show()
             return
-        if self.scene == "settings" and self.slider and self.slider.inflate(40, 34).collidepoint(pos):
+        if self.scene in ("settings", "music") and self.slider and self.slider.inflate(40, 34).collidepoint(pos):
             self.dragging = True
             self.drag_volume(pos)
             return
@@ -1870,7 +2041,7 @@ class App:
         if self.dragging:
             self.dragging = False
             self.sounds.play("blip")    # so you can hear how loud it is
-            self.remember(volume=self.sounds.volume)
+            self.remember(volume=self.sounds.volume, music_volume=self.music.volume)
 
     def key(self, k):
         if k == pygame.K_F11:
@@ -1878,8 +2049,12 @@ class App:
             self.apply_size()
         elif k == pygame.K_t:
             self.toggle_tv()
-        elif k == pygame.K_m:
+        elif k == pygame.K_m:           # quiet: effects and music together
             self.sounds.on = not self.sounds.on
+            self.music.master = self.sounds.volume if self.sounds.on else 0
+            self.music.set_loudness()
+        elif k == pygame.K_l and self.scene not in ("splash", "cover"):
+            self.next_song()
         elif self.scene in ("cover", "splash"):
             self.mouse_down((0, 0))
         elif self.scene == "gallery":
@@ -1887,7 +2062,7 @@ class App:
                 self.turn_page(1 if k == pygame.K_RIGHT else -1)
             elif k == pygame.K_ESCAPE:
                 self.goto("title")
-        elif self.scene == "sound" and k == pygame.K_ESCAPE:
+        elif self.scene in ("sound", "music") and k == pygame.K_ESCAPE:
             self.scene = "settings"
         elif self.scene in ("tiles", "wardrobe", "settings", "places") and k == pygame.K_ESCAPE:
             self.scene = self.back_to
@@ -1944,6 +2119,9 @@ class App:
                     self.mouse_up()
                 elif e.type == pygame.KEYDOWN:
                     self.key(e.key)
+                elif e.type == pygame.DROPFILE:
+                    self.music_do(self.music.dropped, e.file, self.now)
+                    self.show_current_song()
             self.update()
             self.draw()
             v = self.viewport()
@@ -1961,9 +2139,13 @@ class App:
 # ------------------------------------------------------------ the preview ---
 class Quiet:
     """Stands in for the sounds while the preview plays."""
-    on, volume, mode, device = False, 0, "speakers", None
+    on, volume, mode, device, current = False, 0, "speakers", None, None
+    changed = -99.0
 
     def play(self, name, seat=None):
+        pass
+
+    def tick(self, now, step):
         pass
 
 
@@ -2009,7 +2191,7 @@ class Demo:
         app = self.app
         d = self.play = object.__new__(type(app))
         d.__dict__.update(app.__dict__)
-        d.settings, d.sounds, d.art = {}, Quiet(), copy.copy(app.art)
+        d.settings, d.sounds, d.music, d.art = {}, Quiet(), Quiet(), copy.copy(app.art)
         d.remember = lambda **k: None
         d.art.wear = checked(None)
         d.screen = pygame.Surface((W, H)) if self.shown is None else self.canvas

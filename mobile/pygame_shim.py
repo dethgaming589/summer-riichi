@@ -7,6 +7,8 @@ import math
 import sys
 import types
 
+import json
+
 import js
 
 J = js.riichi                           # helpers defined in index.html
@@ -278,6 +280,21 @@ _module("draw", rect=_rect, polygon=_polygon, circle=_circle, line=_line)
 _module("transform", smoothscale=_scale, scale=_blocky, rotate=_rotate)
 _module("font", Font=Font)
 _module("image", load=lambda path: Surface(J.size(path).to_py(), canvas=J.image(path)))
+class songs:
+    """Music on the phone: the page plays it and keeps copies of your own songs."""
+    play = staticmethod(lambda where: J.songPlay(where))
+    stop = staticmethod(lambda: J.songStop())
+    loudness = staticmethod(lambda v: J.songVolume(v))
+    state = staticmethod(lambda: J.songState())
+    fresh = staticmethod(lambda: J.songFresh())
+    pick = staticmethod(lambda: J.songPick())
+    forget = staticmethod(lambda key: J.songForget(int(key)))
+
+    @staticmethod
+    def mine():
+        return json.loads(J.songMine())
+
+
 _module("mixer", init=nothing, quit=nothing,
         play_at=lambda sound, volume, seat, mode: J.play(sound.id, volume, seat, mode),
         get_init=lambda: (RATE, -16, 1), Sound=Sound)

@@ -22,6 +22,10 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 |---|---|
 | ![Places](media/places.jpg) | ![Phone version](media/phone.jpg) |
 
+| Lofi music, or your own | Outfits |
+|---|---|
+| ![Music player](media/music.jpg) | ![Characters and outfits](media/outfits.jpg) |
+
 ## About the game
 
 - Full riichi rules: riichi, pon, chi, kan, furiten, dora, red fives and every standard yaku
@@ -35,6 +39,7 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 - A DETH MEDIA splash where a ninja summons the words at the moonlit pond
 - 16 tile designs, including big easy-to-read numbers
 - A wardrobe: 20 outfits in 12 colours for every character
+- 23 original lofi tracks, plus a player for your own songs
 - Volume, resolution and full screen settings, up to 2880 x 2160
 - AMD FSR 1 and NVIDIA Image Scaling for sharp big screens. Both run on AMD, Intel and NVIDIA graphics
 - Speaker, 3D headphone and 5.1 surround sound, with a choice of output device
@@ -84,10 +89,21 @@ Click a tile to discard it and click the buttons to call or win.
 | O | Characters and outfits |
 | S | Settings: volume, resolution, upscaling, 3D table |
 | T | TV scanlines and grain on/off |
-| M | Sound on/off |
+| M | Sound and music on/off |
+| L | Next song |
 | F11 | Full screen |
 
 On the phone: tap a tile to lift it, tap it again to discard. Characters, tiles, places and settings are under Menu.
+
+## Music
+
+Open **Settings**, then **Music**. Choose LOFI, MY MUSIC or BOTH, set the music volume, pick a song from the list, or turn on shuffle.
+
+**Your own songs on Linux and Windows:** drag songs or a whole folder onto the game window. Or press ADD MY SONGS and put them in the folder that opens (`Summer Riichi` inside your music folder). Single songs you drag in are copied there. A folder you drag in is used where it is.
+
+**Your own songs on Android:** press ADD MY SONGS and pick them. The app keeps its own copies, so remove a song with the X beside it to get the space back.
+
+MP3, OGG, OPUS, FLAC and WAV work. Songs from streaming apps like Spotify are locked and won't play. Your songs stay on your device.
 
 ## Rules used
 
@@ -98,7 +114,7 @@ Not included: pao (liability payments), and ron on a closed kan for thirteen orp
 
 ## About the source code
 
-About 4,400 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
+About 4,900 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
 
 ```
 rules.py  ->  engine.py  ->  main.py  ->  phone.py
@@ -113,6 +129,7 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 | `engine.py` | Deals and runs a game: turns, calls, furiten, draws and payments |
 | `ai.py` | The computer players and the coach. They only use what a real player could see |
 | `main.py` | The window: drawing, sounds, buttons, cut-ins and the menu |
+| `music.py` | The music player: the lofi tracks and your own songs |
 | `phone.py` | The wide phone layout. Run it on a computer to preview it |
 | `scenery.py` | The places, and the petals, snow, fireflies and fireworks |
 | `splash.py` | The DETH MEDIA card: the ninja, the dragon and the monk |
@@ -125,11 +142,12 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 | `linux/` | Builds `SummerRiichi-linux.run`, a single self-installing file |
 | `mobile/` | The Android app and its build script |
 | `art/`, `tiles/`, `fonts/`, `gallery/`, `outfits/`, `scenes/`, `splash/` | Pictures and fonts used in the game |
+| `music/` | The 23 lofi tracks |
 | `media/` | The preview pictures and video on this page |
 
 **How a game runs:** `Game.run()` in `engine.py` pauses whenever somebody has to choose, and hands out a list of legal moves. The window answers for you and `ai.py` answers for the rivals, so everyone plays by the same rules.
 
-**How the sounds work:** there are no sound files. `main.py` makes every effect from simple waves when the game starts, then places it on the side of the table it came from. The surround and headphone mixes are the game's own; it does not contain any Dolby software.
+**How the sounds work:** apart from the music there are no sound files. `main.py` makes every effect from simple waves when the game starts, then places it on the side of the table it came from. The surround and headphone mixes are the game's own; it does not contain any Dolby software.
 
 **How the Android version works:** the same Python code runs inside the app with Pyodide. `mobile/pygame_shim.py` stands in for pygame and draws on the phone's own graphics.
 
@@ -144,11 +162,12 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py
 **Windows build:**
 
 ```
-pyinstaller --onefile --windowed --name SummerRiichi --icon icon.ico --add-data "art;art" --add-data "tiles;tiles" --add-data "fonts;fonts" --add-data "gallery;gallery" --add-data "outfits;outfits" --add-data "shaders;shaders" --add-data "scenes;scenes" --add-data "splash;splash" --hidden-import glcontext main.py
+pyinstaller --onefile --windowed --name SummerRiichi --icon icon.ico --add-data "art;art" --add-data "tiles;tiles" --add-data "fonts;fonts" --add-data "gallery;gallery" --add-data "outfits;outfits" --add-data "shaders;shaders" --add-data "scenes;scenes" --add-data "splash;splash" --add-data "music;music" --hidden-import glcontext main.py
 ```
 
 ## Credits
 
+Music: 23 tracks composed in code for this game, no samples used.
 Tile pictures: FluffyStuff, riichi-mahjong-tiles (public domain, CC0).
 AMD FidelityFX Super Resolution 1.0 and NVIDIA Image Scaling 1.0.3 (MIT licences, in `shaders/`).
 OpenGL from Python: moderngl (MIT).

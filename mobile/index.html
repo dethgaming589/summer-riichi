@@ -52,8 +52,29 @@ window.riichi = {
   sound(buf,rate){ const u = buf.toJs ? buf.toJs() : buf; const v=new Int16Array(u.slice().buffer); sounds.push([v,rate,null]); return sounds.length-1; },
   play(i,vol,seat,mode){ try { audio = audio || new AudioContext(); if(audio.state==='suspended') audio.resume(); const s=sounds[i];
     if(!s[2]){ s[2]=audio.createBuffer(1,s[0].length,s[1]); const d=s[2].getChannelData(0); for(let k=0;k<d.length;k++) d[k]=s[0][k]/32768; }
-    const n=audio.createBufferSource(); n.buffer=s[2]; const g=audio.createGain(); g.gain.value=vol; n.connect(g); place(g,seat,mode); n.start(); } catch(e){} }
+    const n=audio.createBufferSource(); n.buffer=s[2]; const g=audio.createGain(); g.gain.value=vol; n.connect(g); place(g,seat,mode); n.start(); } catch(e){} },
+  songPlay(where){ playSong(where); }, songStop(){ turn++; wanted=false; songState='off'; player.pause(); },
+  songVolume(v){ player.volume=Math.max(0,Math.min(1,v)); }, songState(){ return songState; },
+  songFresh(){ const n=news; news=0; return n; }, songMine(){ return JSON.stringify(mine); },
+  songPick(){ picking=true; if(!held) openPicker(); }, songForget(id){ forgetSong(id); }
 };
+// ---- music: the game's own tracks, and copies of the songs you add (kept in the app's storage)
+const player = new Audio(); let songState='off', wanted=false, turn=0, mine=[], news=0, picking=false, held=false, songUrl=null;
+player.onended = () => { songState='ended'; }; player.onerror = () => { if(wanted) songState='bad'; };
+const store = (mode, act) => new Promise((ok,no) => { const o=indexedDB.open('summer-riichi-songs',1); o.onupgradeneeded=()=>o.result.createObjectStore('songs',{keyPath:'id',autoIncrement:true}); o.onerror=()=>no(o.error);
+  o.onsuccess=()=>{ const db=o.result, t=db.transaction('songs',mode), r=act(t.objectStore('songs')); t.oncomplete=()=>{ db.close(); ok(r&&r.result); }; t.onerror=t.onabort=()=>{ db.close(); no(t.error); }; }; });
+async function listSongs(){ const found=[]; await store('readonly', s => { s.openCursor().onsuccess = e => { const c=e.target.result; if(c){ found.push([c.value.id,c.value.title]); c.continue(); } }; }); mine=found; }
+async function playSong(where){ const me=++turn; wanted=true; songState='loading'; player.pause();
+  try { const blob = where.startsWith('mine:') ? (await store('readonly', s => s.get(+where.slice(5)))).blob : await (await fetch('game/music/'+where)).blob();
+    if(me!==turn) return; if(songUrl) URL.revokeObjectURL(songUrl); player.src=songUrl=URL.createObjectURL(blob); songState='playing'; if(!document.hidden) await player.play(); }
+  catch(e){ if(me===turn && e.name!=='NotAllowedError' && e.name!=='AbortError') songState='bad'; } }
+const wakeSong = () => { if(wanted && songState==='playing' && player.paused && !document.hidden) player.play().catch(()=>{}); };
+function openPicker(){ picking=false; const i=document.createElement('input'); i.type='file'; i.multiple=true; i.accept='audio/*'; i.onchange=()=>addSongs([...i.files]); i.click(); }
+async function addSongs(files){ let n=0; for(const f of files){ try { const blob=new Blob([await f.arrayBuffer()],{type:f.type}); await store('readwrite', s => s.add({title:f.name.replace(/\.[^.]+$/,''),blob})); n++; } catch(e){ console.warn(e); } } await listSongs(); news = n ? n+1 : 1; }
+async function forgetSong(id){ mine=mine.filter(m => m[0]!==id); news=1; try { await store('readwrite', s => s.delete(id)); } catch(e){ console.warn(e); } }
+listSongs().then(() => { news=Math.max(news,1); }).catch(e => console.warn(e));
+addEventListener('pointerdown', () => { held=true; }, true);
+for(const n of ['pointerup','pointercancel']) addEventListener(n, () => { held=false; wakeSong(); if(picking) openPicker(); }, true);
 // puts a sound where a player sits: 1 on the right, 2 across the table, 3 on the left
 function place(g, seat, mode){
   const out = audio.destination, x = seat===1 ? 1 : seat===3 ? -1 : 0;
@@ -101,7 +122,7 @@ function listen(c){
   for(const n of ['pointerup','pointercancel']) c.addEventListener(n, () => taps.push(['mouse_up']));
 }
 let taps = [], paused = false, app = null;
-document.addEventListener('visibilitychange', () => { paused = document.hidden; });
+document.addEventListener('visibilitychange', () => { paused = document.hidden; if(paused) player.pause(); else wakeSong(); });
 window.goBack = () => { try { return app ? app.back() : false; } catch(e) { return false; } };
 const say = t => { document.getElementById('msg').textContent = t; };
 async function start(){

@@ -547,7 +547,7 @@ class PhoneApp(App):
         """The phone's back button.  Returns False when the app should close."""
         if self.scene in ("splash", "cover", "title"):
             return False
-        self.goto({"game": "pause", "pause": "game", "gallery": "title", "sound": "settings"}.get(self.scene, self.back_to))
+        self.goto({"game": "pause", "pause": "game", "gallery": "title", "sound": "settings", "music": "settings"}.get(self.scene, self.back_to))
         return True
 
 

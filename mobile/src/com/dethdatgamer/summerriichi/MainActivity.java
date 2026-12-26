@@ -1,10 +1,15 @@
 package com.dethdatgamer.summerriichi;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -16,7 +21,9 @@ import java.io.IOException;
 /** A full-screen page that runs the game from the files inside the app. No internet needed. */
 public class MainActivity extends Activity {
     private static final String HOME = "https://appassets.androidplatform.net/";
+    private static final int SONGS = 1;
     private WebView web;
+    private ValueCallback<Uri[]> waiting;      // the page, while songs are being picked
 
     @Override
     protected void onCreate(Bundle state) {
@@ -46,8 +53,42 @@ public class MainActivity extends Activity {
                         new ByteArrayInputStream(new byte[0]));
             }
         });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> answer, FileChooserParams p) {
+                if (waiting != null) waiting.onReceiveValue(null);
+                waiting = answer;
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("audio/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try {
+                    startActivityForResult(Intent.createChooser(pick, "Pick your songs"), SONGS);
+                } catch (ActivityNotFoundException none) {
+                    waiting = null;
+                    return false;
+                }
+                return true;
+            }
+        });
         setContentView(web);
         web.loadUrl(HOME + "index.html");
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != SONGS || waiting == null) return;
+        Uri[] songs = null;
+        if (result == RESULT_OK && data != null) {
+            ClipData many = data.getClipData();
+            if (many != null) {
+                songs = new Uri[many.getItemCount()];
+                for (int i = 0; i < songs.length; i++) songs[i] = many.getItemAt(i).getUri();
+            } else if (data.getData() != null) {
+                songs = new Uri[] {data.getData()};
+            }
+        }
+        waiting.onReceiveValue(songs);
+        waiting = null;
     }
 
     private static String type(String path) {
@@ -56,6 +97,7 @@ public class MainActivity extends Activity {
         if (path.endsWith(".wasm")) return "application/wasm";
         if (path.endsWith(".json")) return "application/json";
         if (path.endsWith(".png")) return "image/png";
+        if (path.endsWith(".ogg")) return "audio/ogg";
         if (path.endsWith(".ttf")) return "font/ttf";
         if (path.endsWith(".py")) return "text/plain";
         return "application/octet-stream";
