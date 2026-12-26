@@ -2417,7 +2417,7 @@ class App:
                 pygame.draw.rect(self.full, pygame.Color(CYAN).lerp("white", wave), r, 5, border_radius=12)
         if self.tip and 0 <= self.now - self.tip[1] < 5 and self.scene != "splash":
             w = self.art.font(19).size(self.tip[0])[0] + 56
-            r = pygame.Rect(640 - w // 2, H - 56, w, 44)
+            r = pygame.Rect(640 - w // 2, 52 if H > 700 else 4, w, 44)    # never over your tiles
             slab(self.screen, r, "#17322c", CYAN, 10)
             self.put(self.tip[0], r.center, 19, "center")
 

@@ -26,6 +26,10 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 |---|---|
 | ![Music player](media/music.jpg) | ![Characters and outfits](media/outfits.jpg) |
 
+| Play with a controller | Settings, with 1920 x 1080 |
+|---|---|
+| ![Playing with a controller](media/controller.jpg) | ![Settings](media/settings.jpg) |
+
 ## About the game
 
 - Full riichi rules: riichi, pon, chi, kan, furiten, dora, red fives and every standard yaku
@@ -49,7 +53,7 @@ Riichi mahjong for one player against three computer rivals, drawn like an early
 
 ## Install on Linux
 
-One command downloads the game and adds it to your app launcher. Run it again to update.
+One command downloads the game and adds it to your app launcher. Run the same command again to update. Keep the `summer-riichi` folder it makes in your home folder.
 
 **First time only:** install the tools. This example is for Arch and CachyOS.
 
