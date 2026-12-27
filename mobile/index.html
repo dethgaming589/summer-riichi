@@ -82,9 +82,10 @@ window.riichi = {
   songPick(){ picking=true; if(!held) openPicker(); }, songForget(id){ forgetSong(id); }
 };
 // ---- the launcher's film.  It stops by itself when nobody has asked for it for a moment
-let reel=null, reelName='', reelAt=0;
+let reel=null, reelName='', reelAt=0, tries=0;
 function showFilm(name,c,w,h){ reelAt=performance.now();
-  if(name!==reelName){ if(reel) reel.remove(); reelName=name; const v=reel=document.createElement('video'); v.muted=v.loop=v.playsInline=true; v.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1';
+  if(name!==reelName){ if(reel) reel.remove(); reelName=name; const v=reel=document.createElement('video'); v.onerror=()=>{ if(v===reel&&tries++<5) setTimeout(()=>{ if(v===reel) reelName=''; },600); };   // now and then a film won't open the first time
+     v.muted=v.loop=v.playsInline=true; v.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1';
     document.body.append(v); fetch('game/film/'+name+'.mp4').then(r=>r.blob()).then(b=>{ v.src=URL.createObjectURL(new Blob([b],{type:'video/mp4'})); }).catch(()=>{}); }
   if(reel.paused&&reel.src&&!document.hidden) reel.play().catch(()=>{});
   if(reel.readyState<2||reel.error) return -1; c.drawImage(reel,0,0,w,h); return reel.currentTime; }

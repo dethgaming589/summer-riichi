@@ -42,6 +42,12 @@ Riichi mahjong drawn like an early-90s TV anime. Play against three computer riv
 
 ![Upright and sideways](media/iphone.jpg)
 
+### Basketball and football tiles
+
+![The HOOPS and GRIDIRON tile designs](media/sports-tiles.jpg)
+
+The players, teams and jerseys are made up for this game.
+
 ### All 58 places
 
 ![All the places](media/all-places.jpg)
@@ -60,7 +66,7 @@ Riichi mahjong drawn like an early-90s TV anime. Play against three computer riv
 - 58 places to play, each with its own view, table and weather. Gardens and lakes, a bamboo forest, a coral reef, a volcano, a jazz club, a barbershop, a ramen alley, a space station, a candy kingdom and many more. Or a new one every hand
 - A launcher screen where the game plays itself as a live preview
 - A DETH MEDIA splash where a ninja summons the words at the moonlit pond
-- 16 tile designs, including big easy-to-read numbers
+- 18 tile designs, including big easy-to-read numbers, and basketball and football sets where the game's own characters are the star players
 - A wardrobe: 22 outfits in 12 colours for every character
 - 23 original lofi tracks, plus a player for your own songs
 - Fills any screen from edge to edge: widescreen, ultrawide, tablets and phones, with no black bars

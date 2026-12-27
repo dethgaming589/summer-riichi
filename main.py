@@ -28,7 +28,7 @@ from wardrobe import BODY, COLOURS, OUTFITS, PEOPLE, SEATS, checked, colour_of, 
 from yaku import YAKU, english
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "2.9.3"                       # shown on the title screen; the same on every system
+VERSION = "2.10"                       # shown on the title screen; the same on every system
 CREDIT = "Created by: Jarron Person"
 W, H = 1280, 960                       # the stage; wider screens get more garden on both sides
 CX, CY = 640, 374                      # middle of the table
@@ -141,7 +141,8 @@ DESIGNS = [("classic", "CLASSIC", "Ivory and orange"), ("midnight", "MIDNIGHT", 
            ("candy", "CANDY", "Lollipops and canes"), ("autumn", "AUTUMN", "Maple and acorns"),
            ("pixel", "PIXEL", "Old game console"), ("gold", "ROYAL GOLD", "Gold on red lacquer"),
            ("brush", "BRUSH", "Black ink on paper"), ("cards", "CARDS", "Hearts, spades, clubs"),
-           ("fruit", "FRUIT", "Oranges and cherries"), ("ice", "ICE", "Snowflakes and pines")]
+           ("fruit", "FRUIT", "Oranges and cherries"), ("ice", "ICE", "Snowflakes and pines"),
+           ("hoops", "HOOPS", "Basketball stars"), ("gridiron", "GRIDIRON", "Football stars")]
 # window sizes to choose from; the picture fills any shape
 SIZES = [(1024, 768), (1280, 720), (1280, 960), (1366, 768), (1600, 900), (1920, 1080), (1920, 1200), (2560, 1080),
          (2560, 1440), (3200, 1800), (3440, 1440), (3840, 2160)]
@@ -3274,8 +3275,8 @@ class Demo:
     REEL = [(6.4, ("you", "imani", "miguel", "amihan"), ("castle", "ramen", "reef", "space"), ("classic",), "table",
              f"PLAY IN {len(PLACES)} PLACES"),
             (1.7, ("you", "imani", "julian", "kaede"), ("fest",), ("classic",), ("Riichi", 1), "NEW: IMANI"),
-            (5.6, ("terrence", "ligaya", "ramon", "nia"), ("moon",), ("ocean", "gold", "candy", "space"), "table",
-             "16 TILE DESIGNS"),
+            (5.6, ("terrence", "ligaya", "ramon", "nia"), ("moon",), ("hoops", "gridiron", "gold", "space"), "table",
+             f"{len(DESIGNS)} TILE DESIGNS"),
             (1.7, ("maya", "you", "miguel", "reika"), ("maple",), ("classic",), ("Ron", 2), "NEW: MIGUEL"),
             (6.0, ("julian", "maya", "goro", "you"), ("sakura",), ("classic",), "clothes",
              f"{len(PEOPLE)} CHARACTERS, {len(OUTFITS)} OUTFITS"),

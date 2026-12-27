@@ -23,7 +23,7 @@ for name, shape, size in (("wide", (1280, 592, 0, 0), (960, 444)), ("tall", (720
     demo = main.Demo(app)
     out = os.path.join(HERE, "film", name)
     film = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % size,
-                             "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-profile:v", "main", "-crf", "27",
+                             "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-profile:v", "main", "-crf", "29",
                              "-preset", "slow", "-g", "40", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out + ".mp4"],
                             stdin=subprocess.PIPE)
     now = app.now
@@ -42,4 +42,6 @@ for name, shape, size in (("wide", (1280, 592, 0, 0), (960, 444)), ("tall", (720
     film.stdin.close()
     if film.wait():
         sys.exit("ffmpeg failed")
+    if os.path.getsize(out + ".mp4") > 2_000_000:     # WebKit was seen to stumble over films above 2 MB
+        sys.exit(name + ".mp4 is over 2 MB: raise -crf a little")
     print(name, "done")
