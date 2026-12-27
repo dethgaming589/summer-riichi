@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,6 +17,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -23,11 +26,13 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.Collections;
 
 /** A full-screen page that runs the game from the files inside the app. No internet needed. */
 public class MainActivity extends Activity {
     private static final String HOME = "https://appassets.androidplatform.net/";
     private static final int SONGS = 1;
+    private static boolean light;              // Android once ran out of memory for the page
     private WebView web;
     private ValueCallback<Uri[]> waiting;      // the page, while songs are being picked
 
@@ -52,14 +57,24 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
         s.setTextZoom(100);
+        forgetOldPages();
         web.setWebViewClient(new WebViewClient() {
+            /** Android 8 and later: the page was stopped, usually to free memory. Start it again, lighter. */
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
+                if (light) return false;        // it already was: let the app close instead of trying for ever
+                light = true;
+                recreate();
+                return true;
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 String url = r.getUrl().toString();
                 if (url.startsWith(HOME)) {
                     String path = r.getUrl().getPath().substring(1);
                     try {
-                        return new WebResourceResponse(type(path), null, getAssets().open("web/" + path));
+                        return new WebResourceResponse(type(path), null, 200, "OK",
+                                Collections.singletonMap("Cache-Control", "no-cache"), getAssets().open("web/" + path));
                     } catch (IOException missing) {
                         // falls through to "not found"
                     }
@@ -86,7 +101,21 @@ public class MainActivity extends Activity {
         });
         web.addJavascriptInterface(new Host(), "host");
         setContentView(web);
-        web.loadUrl(HOME + "index.html");
+        web.loadUrl(HOME + (light ? "index.html#light" : "index.html"));
+    }
+
+    /** After an update, nothing saved from the version before may be shown.  Settings and songs stay. */
+    private void forgetOldPages() {
+        try {
+            String now = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            SharedPreferences seen = getSharedPreferences("app", MODE_PRIVATE);
+            if (!now.equals(seen.getString("version", ""))) {
+                web.clearCache(true);
+                seen.edit().putString("version", now).apply();
+            }
+        } catch (PackageManager.NameNotFoundException never) {
+            web.clearCache(true);
+        }
     }
 
     /** What the page can ask the app to do: follow the way the phone is held, or stay one way. */
@@ -129,6 +158,8 @@ public class MainActivity extends Activity {
         if (path.endsWith(".json")) return "application/json";
         if (path.endsWith(".png")) return "image/png";
         if (path.endsWith(".webp")) return "image/webp";
+        if (path.endsWith(".jpg")) return "image/jpeg";
+        if (path.endsWith(".mp4")) return "video/mp4";
         if (path.endsWith(".ogg")) return "audio/ogg";
         if (path.endsWith(".ttf")) return "font/ttf";
         if (path.endsWith(".py")) return "text/plain";

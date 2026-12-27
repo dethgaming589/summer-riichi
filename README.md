@@ -34,6 +34,10 @@ Riichi mahjong drawn like an early-90s TV anime. Play against three computer riv
 |---|---|
 | ![Playing with a controller](media/controller.jpg) | ![Settings](media/settings.jpg) |
 
+### On iPhone and iPad
+
+![Upright and sideways](media/iphone.jpg)
+
 ### All 58 places
 
 ![All the places](media/all-places.jpg)
@@ -56,12 +60,12 @@ Riichi mahjong drawn like an early-90s TV anime. Play against three computer riv
 - A wardrobe: 22 outfits in 12 colours for every character
 - 23 original lofi tracks, plus a player for your own songs
 - Fills any screen from edge to edge: widescreen, ultrawide, tablets and phones, with no black bars
-- On Android, turn the phone any time, even in the middle of a hand: there's a layout for upright and one for sideways
+- On Android and iPhone, turn the phone any time, even in the middle of a hand: there's a layout for upright and one for sideways
 - Plays with a game controller, mouse, keyboard or touch
 - Volume, resolution (1920 x 1080 and up to 4K) and full screen settings
 - AMD FSR 1 and NVIDIA Image Scaling for sharp big screens. Both run on AMD, Intel and NVIDIA graphics
 - Speaker, 3D headphone and 5.1 surround sound, with a choice of output device
-- Works on Linux, Windows and Android. Everything except online games works without the internet
+- Works on Linux, Windows, Android, iPhone and iPad. Everything except online games works without the internet
 
 ## Install on Linux
 
@@ -82,6 +86,16 @@ test -d ~/summer-riichi/.git && git -C ~/summer-riichi pull || git clone https:/
 Then open it from your launcher, or type `summer-riichi`. If the command is not found, use `~/.local/bin/summer-riichi`. In fish, `fish_add_path ~/.local/bin` fixes it for good.
 
 To remove it: `bash ~/summer-riichi/install.sh --uninstall`
+
+## iPhone and iPad
+
+The game can be built as `SummerRiichi.ipa` for iOS 16.4 or later:
+
+```bash
+ios/build_ipa.sh
+```
+
+It isn't in the App Store, so it has to be signed with your own Apple ID when you install it. [Impactor](https://github.com/claration/Impactor) does that on Linux, Windows and Mac: connect the phone, choose the file and sign in. Then turn on Developer Mode in the phone's settings if it asks. With a free Apple ID, Apple makes the app stop after 7 days; install it again over the old one to carry on. This version is new and has been tested in WebKit, the engine iPhones use, but not yet on a real iPhone.
 
 ## Play from source
 
@@ -114,7 +128,7 @@ Click a tile to discard it and click the buttons to call or win.
 
 ### Controller
 
-Plug one in or pair it and press any button. Xbox, PlayStation, Switch and most other controllers work on Linux, Windows and Android. A bright frame shows what you're on. Button names below are for an Xbox controller; on others, use the button in the same place.
+Plug one in or pair it and press any button. Xbox, PlayStation, Switch and most other controllers work on Linux, Windows and Android, and the usual ones on iPhone. A bright frame shows what you're on. Button names below are for an Xbox controller; on others, use the button in the same place.
 
 | Button | Does |
 | --- | --- |
@@ -147,15 +161,15 @@ Open **Settings**, then **Music**. Choose LOFI, MY MUSIC or BOTH, set the music 
 
 **Your own songs on Linux and Windows:** drag songs or a whole folder onto the game window. Or press ADD MY SONGS and put them in the folder that opens (`Summer Riichi` inside your music folder). Single songs you drag in are copied there. A folder you drag in is used where it is.
 
-**Your own songs on Android:** press ADD MY SONGS and pick them. The app keeps its own copies, so remove a song with the X beside it to get the space back.
+**Your own songs on Android and iPhone:** press ADD MY SONGS and pick them. The app keeps its own copies, so remove a song with the X beside it to get the space back.
 
-MP3, OGG, OPUS, FLAC and WAV work. Songs from streaming apps like Spotify are locked and won't play. Your songs stay on your device.
+MP3, OGG, OPUS, FLAC and WAV work. On iPhone, choose MP3, M4A or WAV. Songs from streaming apps like Spotify are locked and won't play. Your songs stay on your device.
 
 ## Playing online
 
 1. Open **Settings** and switch **ONLINE** on. **PLAY ONLINE** appears on the title screen.
 2. One player chooses **HOST A GAME** and tells the others the six-digit code.
-3. The others choose **JOIN A GAME** and type it in. Linux, Windows and Android can all play together.
+3. The others choose **JOIN A GAME** and type it in. Linux, Windows, Android and iPhone can all play together.
 4. The host starts the game whenever they like. The computer plays any empty seats.
 
 You have 40 seconds for each move, then the computer makes it for you. If somebody leaves or loses their connection, the computer plays for them; they can type the code again to take their seat back. If the host leaves, the game ends. Everyone needs the same version of the game.
@@ -211,7 +225,9 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py, tall.py
 | `install.sh` | Installs the game on Linux and adds it to the app launcher |
 | `run.sh` | Plays from this folder without installing |
 | `linux/` | Builds `SummerRiichi-linux.run`, a single self-installing file |
-| `mobile/` | The Android app and its build script |
+| `mobile/` | The Android app and its build script, and the page that both phone apps run |
+| `ios/` | The iPhone and iPad app, and a script that builds it without a Mac |
+| `film/` | The launcher's preview, filmed for phones |
 | `art/`, `tiles/`, `fonts/`, `gallery/`, `outfits/`, `scenes/`, `splash/` | Pictures and fonts used in the game |
 | `music/` | The 23 lofi tracks |
 | `media/` | The preview pictures and video on this page |
@@ -226,11 +242,13 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py, tall.py
 
 **How the Android version works:** the same Python code runs inside the app with Pyodide. `mobile/pygame_shim.py` stands in for pygame and draws on the phone's own graphics.
 
+**How the iPhone version works:** the same page as on Android, in a small app written in Objective-C (`ios/main.m`). `ios/build_ipa.sh` builds it with clang and lld, so it works on Linux too. The music is converted to M4A on the way, because older iPhones can't play OGG.
+
 **How the 3D works:** `table3d.py` keeps every tile as a box in table coordinates and works out where its corners land on the screen. Tiles that aren't moving are drawn once and reused, so it stays light. Change `camera` in `main.py` to tilt or zoom the view.
 
 **How the places work:** each new place in `scenes/` is only two paintings, a view and the ground seen from above. `lay_table` in `main.py` tilts the ground to match the table, lays the table on top and tints it with that place's light. That keeps all 58 to about 15 MB. To add one, save `name_title.webp` (1280 x 960), `name_ground.webp` (1280 x 800) and `name_small.webp` (400 x 225), then add a line to `PLACES` in `scenery.py`.
 
-**How the launcher preview works:** it isn't a video file. `Demo` in `main.py` runs a second, silent copy of the game that the computer plays, so it always matches the real thing.
+**How the launcher preview works:** on a computer it isn't a video file. `Demo` in `main.py` runs a second, silent copy of the game that the computer plays, so it always matches the real thing. Phones play a short film of it instead, made by `mobile/make_film.py`, because drawing a second game is too much for many of them.
 
 **How it fills the screen:** everything important sits on a 1280 x 960 stage. `fit()` in `main.py` adds as much garden around it as the window needs and moves the side panels out to the edges, so nothing is squashed.
 
@@ -250,5 +268,5 @@ Music: 23 tracks composed in code for this game, no samples used.
 Tile pictures: FluffyStuff, riichi-mahjong-tiles (public domain, CC0).
 AMD FidelityFX Super Resolution 1.0 and NVIDIA Image Scaling 1.0.3 (MIT licences, in `shaders/`).
 OpenGL from Python: moderngl (MIT).
-The Android app runs Python with Pyodide (MPL 2.0).
+The Android and iPhone apps run Python with Pyodide (MPL 2.0).
 Fonts: Dela Gothic One and M PLUS Rounded 1c (SIL Open Font License, in `fonts/`).

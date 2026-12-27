@@ -28,6 +28,7 @@ from wardrobe import BODY, COLOURS, OUTFITS, PEOPLE, SEATS, checked, colour_of, 
 from yaku import YAKU, english
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+VERSION = "2.9.2"                       # shown on the title screen; the same on every system
 W, H = 1280, 960                       # the stage; wider screens get more garden on both sides
 CX, CY = 640, 374                      # middle of the table
 PINK, GOLD, CYAN, RED, GREEN = "#ff4f8b", "#ffd24a", "#4fe0ff", "#d8323c", "#5cf0a0"
@@ -1169,6 +1170,11 @@ class App:
          "places": self.draw_places, "music": self.draw_music, "cover": self.draw_cover, "tiles": self.draw_designs,
          "wardrobe": self.draw_wardrobe, "settings": self.draw_settings, "sound": self.draw_sound, "gallery": self.draw_gallery,
          "title": self.draw_title, "game": self.draw_game, "help": self.draw_help}[self.scene]()
+        if self.scene in ("cover", "title", "settings"):
+            im = self.art.text("Version " + VERSION, 24, color=GOLD)
+            r = im.get_rect(bottomleft=(self.ox - self.slack + 24, self.full.get_height() - 14))
+            pygame.draw.rect(self.full, INK, r.inflate(24, 12), border_radius=12)
+            self.full.blit(im, r)
         self.draw_song_note()
         if self.net and self.scene == "game":
             self.draw_net()
@@ -1187,14 +1193,16 @@ class App:
     def card_draws_tv(self):
         return self.upscaler is not None
 
+    slices = 6
+
     def draw_splash(self):
         """DETH MEDIA.  Any click or key skips it."""
         if self.splash is None:
-            self.splash = Splash(asset("splash"), (W, H))
+            self.splash = Splash(asset("splash"), (W, H), self.slices)
             self.splash_at = self.now
             self.splash_cues = [(when / 60, sound) for when, sound in CUES]
         elif (self.splash.w, self.splash.h) != (W, H):  # the screen was turned while it played
-            self.splash = Splash(asset("splash"), (W, H))
+            self.splash = Splash(asset("splash"), (W, H), self.slices)
         t = self.now - self.splash_at
         while self.splash_cues and t >= self.splash_cues[0][0]:
             self.sounds.play(self.splash_cues.pop(0)[1])
@@ -1233,7 +1241,7 @@ class App:
             hide = size * ((1 - up) ** 2 + down ** 2)
             self.stand_out(self.art.portrait(name, mood, size), x, y + int(hide + 4 * math.sin(self.now * 1.5 + x)))
         if self.demo is None:
-            self.demo = Demo(self)
+            self.demo = self.preview()
         shown = self.demo.picture(self.now, self.video.size)
         v = self.video
         pygame.draw.rect(s, INK, v.inflate(34, 34), border_radius=22)
@@ -1252,6 +1260,9 @@ class App:
         lit = int(self.now * 2.5) % 3
         slab(s, r, RED if lit else "#8a2028", GOLD if lit else CREAM, 12)
         self.put("PRESS TO START", r.center, 29 if tall else 20, "center", big=True, outline=3)
+
+    def preview(self):
+        return Demo(self)
 
     def open_gallery(self):
         if self.pictures is None:
@@ -2169,10 +2180,12 @@ class App:
             fx, fy = rotate(0, self.throw[b.tag[0] % 2], b.tag[0])
             b.x, b.y = fx + (b.x - fx) * t, fy + (b.y - fy) * t
             b.z = 90 * math.sin(math.pi * t) * (1 - t * .3)
-            shade = pygame.Surface((W, H), pygame.SRCALPHA)
-            pygame.draw.polygon(shade, "#062420", b.shadow(cam))
+            pts = b.shadow(cam)         # only as big as the shadow is, since this is made for every picture
+            left, top = int(min(p[0] for p in pts)) - 1, int(min(p[1] for p in pts)) - 1
+            shade = pygame.Surface((max(p[0] for p in pts) - left + 2, max(p[1] for p in pts) - top + 2), pygame.SRCALPHA)
+            pygame.draw.polygon(shade, "#062420", [(x - left, y - top) for x, y in pts])
             shade.set_alpha(90)
-            s.blit(shade, (0, 0))
+            s.blit(shade, (left, top))
             s.blit(*table3d.picture(cam, art, b))
         for b in self.marks:
             if b not in moving:

@@ -5,6 +5,7 @@ Run it on a computer with  python phone.py  to preview what the phone shows.
 """
 import math
 import random
+import time
 
 import pygame
 
@@ -19,7 +20,28 @@ from yaku import YAKU, english
 
 W, H, CX, CY = 1280, 592, 640, 226      # a wide screen instead of 4:3
 TW, TH = 40, 53                         # river tiles
+WEB = hasattr(pygame, "set_stage")      # inside the Android app
 HAND = 84                               # width of the tiles in your hand
+
+
+class Film:
+    """The launcher's preview in the Android app: the same thing, filmed (see mobile/make_film.py).
+    Playing a film is much lighter for a phone than drawing a second game."""
+    def __init__(self, app, name):
+        self.name, self.app, self.shown = name, app, None
+        self.still = pygame.image.load(main.asset("film", name + ".jpg"))
+        self.caption = main.Demo.REEL[0][5]
+
+    def picture(self, now, size):
+        if self.shown is None or self.shown.get_size() != tuple(size):
+            self.shown = pygame.transform.smoothscale(self.still, size)
+        at = pygame.film(self.name, self.shown)
+        for length, *_, caption in main.Demo.REEL if at >= 0 else ():
+            if at < length:
+                self.caption = caption
+                break
+            at -= length
+        return self.shown
 
 
 class PhoneApp(App):
@@ -209,7 +231,14 @@ class PhoneApp(App):
         """Fills any screen, and changes to the upright layout when the phone is turned."""
         shape = self.window_shape()
         if shape == self.fitted or min(shape[:2]) < 1:
+            self.settling = None
             return False
+        if WEB and self.fitted:         # while Android moves its bars or turns, wait for the final shape
+            if self.settling is None or self.settling[0] != shape:
+                self.settling = shape, time.monotonic()
+            if time.monotonic() - self.settling[1] < .15:
+                return False
+        self.settling = None
         self.fitted, before = shape, (main.W, main.H, main.CY, self.notch)
         ww, wh, safe, top = (*shape, 0)[:4]
         tall = wh >= ww
@@ -232,12 +261,58 @@ class PhoneApp(App):
         self.new_picture()
         return True
 
+    def preview(self):
+        return Film(self, "tall" if isinstance(self, Upright) else "wide") if WEB else super().preview()
+
+    # ---- the splash must never hold up the game, however slow the phone is
+    slices = 12 if WEB else 6
+
+    def draw_splash(self):
+        if not WEB:
+            return super().draw_splash()
+        if self.splash_end is None:
+            self.splash_end = time.monotonic() + 9
+        if self.leaving == 2:           # the note is on the screen: now the menu can take its time
+            self.end_splash()
+            return self.draw_cover()
+        if self.splash and self.now - self.splash_at >= main.SPLASH_LENGTH or time.monotonic() > self.splash_end:
+            self.leaving = 1
+        try:
+            if not self.leaving:
+                return super().draw_splash()
+        except Exception as problem:
+            print("splash skipped:", repr(problem))
+        self.shade((6, 8, 26, 200))
+        self.put("LOADING...", (main.W // 2, main.H // 2), 40, "center", big=True, color=GOLD)
+        self.leaving = 2
+
+    leaving = 0
+
+    def end_splash(self):
+        """How smoothly the splash ran shows how sharp a picture this phone can manage."""
+        if WEB and self.leaving < 2:
+            self.leaving = 1            # a tap: says so first, and goes on with the next picture
+            return
+        super().end_splash()
+        late = sorted(self.slow)[len(self.slow) // 2] if WEB and len(self.slow) > 7 else 0
+        if late > 1.75:
+            self.level = max(self.level, next((i for i, k in enumerate(self.LEVELS) if k * k * late < 1.5),
+                                              len(self.LEVELS) - 1))
+            self.fitted = None
+            self.fit()
+
+    def shade(self, color):
+        if WEB:                         # a canvas can be darkened as it is, without a second picture
+            pygame.draw.rect(self.full, color, self.full.get_rect())
+        else:
+            super().shade(color)
+
     def lie_down(self):
         """Forgets the places that were worked out for an upright screen."""
         for name in ("camera", "video", "logo", "crowd"):
             self.__dict__.pop(name, None)
 
-    level, slow = 0, ()
+    level, slow, settling, splash_end = 0, (), None, None
 
     def card_draws_tv(self):
         return hasattr(pygame, "set_tv") or super().card_draws_tv()
@@ -257,8 +332,11 @@ class PhoneApp(App):
         the picture softer; the game remembers that for next time."""
         pygame.set_tv(self.tv)          # the page lays it over the game, which costs next to nothing
         self.slow = [*self.slow, dt / (.034 if busy else .067)][-60:]
-        if len(self.slow) == 60 and sorted(self.slow)[30] > 1.75 and self.level + 1 < len(self.LEVELS):
-            self.level += 1
+        if self.scene == "splash":      # it's short: end_splash settles this
+            return
+        late = sorted(self.slow)[len(self.slow) // 2]
+        if len(self.slow) >= (24 if late > 3 else 60) and late > 1.75 and self.level + 1 < len(self.LEVELS):
+            self.level = min(self.level + (2 if late > 3 else 1), len(self.LEVELS) - 1)
             self.remember(detail=self.level)
             self.fitted = None
         elif len(self.slow) == 60 and self.settings.get("detail", 0) != self.level:
@@ -267,9 +345,10 @@ class PhoneApp(App):
     def new_picture(self):
         if hasattr(pygame, "window_shape"):
             size = main.W + 2 * self.ox, main.H + 2 * self.oy
-            self.window = pygame.display.set_mode(size)
+            self.full = self.window = pygame.display.set_mode(size)     # drawn straight on the screen
             pygame.set_stage(*size, self.ox, self.oy)
-        self.full = pygame.Surface((main.W + 2 * self.ox, main.H + 2 * self.oy), 0, 32)
+        else:
+            self.full = pygame.Surface((main.W + 2 * self.ox, main.H + 2 * self.oy), 0, 32)
         self.screen = self.full.subsurface((self.ox, self.oy, main.W, main.H))
         self.layer = self.layer_key = None
         if self.upscaler:

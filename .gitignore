@@ -13,3 +13,6 @@ mobile/out/
 # never publish the Android signing key
 *.keystore
 *.jks
+ios/out/
+mobile/fetched/
+*.ipa

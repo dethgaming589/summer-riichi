@@ -26,7 +26,8 @@ def clamp(v):
 
 
 class Splash:
-    def __init__(self, folder, size):
+    def __init__(self, folder, size, slices=6):
+        self.slices = slices            # how fine the wavering shadows are cut; phones use bigger pieces
         self.w, self.h = size
         # the original card is 600 x 700; it's drawn in the middle of the wide screen
         self.k = .8 if self.w < 1000 else 1.25 if self.h > 700 else .84
@@ -174,7 +175,8 @@ class Splash:
             for part, shift, light in (("edge", -5, 170), ("edge", 5, 170), ("shade", 0, 235)):
                 ghost = self.sleepers[f"{name}_{part}"]
                 ghost.set_alpha(int(light * rise * (1 - solid) * fade))
-                for row in range(0, h, 6):
-                    s.blit(ghost, (x + shift + math.sin(age / 6 + row / 17) * wave, y + row), (0, row, w, 6))
-        im.set_alpha(int(255 * solid * fade))
-        s.blit(im, (x, y))
+                for row in range(0, h, self.slices):
+                    s.blit(ghost, (x + shift + math.sin(age / 6 + row / 17) * wave, y + row), (0, row, w, self.slices))
+        if solid:
+            im.set_alpha(int(255 * solid * fade))
+            s.blit(im, (x, y))

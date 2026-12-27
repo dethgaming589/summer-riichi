@@ -123,10 +123,17 @@ class Surface:
         self.w, self.h = max(1, int(size[0])), max(1, int(size[1]))
         # pictures are drawn at `q` times their nominal size, for sharper screens
         self.q = 1 if canvas else sharpness
+        self.mine = canvas is None
         self.cv = canvas or J.canvas(self.w, self.h, bool(flags & SRCALPHA), self.q)
         self._cx = None
         self.alpha = 1
         self.root, self.at, self.now_at = self, (0, 0), (0, 0)
+
+    def __del__(self):
+        """Gives a picture's memory back at once.  Left to itself the page keeps old ones for a
+        while, and a phone can run out."""
+        if getattr(self, "mine", False):
+            J.free(self.cv)
 
     @property
     def cx(self):
@@ -142,7 +149,7 @@ class Surface:
         """A part of this picture.  Unlike pygame's, it doesn't cut off what hangs over the edge."""
         part = object.__new__(Surface)
         x, y, part.w, part.h = Rect(area)
-        part.q, part.cv, part.alpha, part._cx = self.q, self.cv, 1, None
+        part.q, part.cv, part.alpha, part._cx, part.mine = self.q, self.cv, 1, None, False
         part.root, part.at, part.now_at = self.root, (self.at[0] + x, self.at[1] + y), None
         return part
 
@@ -240,6 +247,11 @@ def _rotate(s, angle):
 def warp(dst, src, top, bottom, far, near):
     """Lays a picture on a tilted plane; see table3d.py."""
     J.warp(dst.cx, src.cv, *top, *bottom, far, near, dst.q)
+
+
+def film(name, dst):
+    """Copies the picture a film is showing now.  Returns how far along it is, or -1 if it isn't playing."""
+    return J.film(name, dst.cx, dst.w, dst.h)
 
 
 def window_shape():
