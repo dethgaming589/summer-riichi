@@ -69,13 +69,15 @@ The players, teams and jerseys are made up for this game.
 - 18 tile designs, including big easy-to-read numbers, and basketball and football sets where the game's own characters are the star players
 - A wardrobe: 22 outfits in 12 colours for every character
 - 23 original lofi tracks, plus a player for your own songs
+- Play music from a link: a song, a radio station, a podcast feed or a page with music on it
+- Play, pause and stop buttons on the screen in the middle of the table
 - Fills any screen from edge to edge: widescreen, ultrawide, tablets and phones, with no black bars
 - On Android and iPhone, turn the phone any time, even in the middle of a hand: there's a layout for upright and one for sideways
 - Plays with a game controller, mouse, keyboard or touch
 - Volume, resolution (1920 x 1080 and up to 4K) and full screen settings
 - AMD FSR 1 and NVIDIA Image Scaling for sharp big screens. Both run on AMD, Intel and NVIDIA graphics
 - Speaker, 3D headphone and 5.1 surround sound, with a choice of output device
-- Works on Linux, Windows, Android, iPhone and iPad. Everything except online games works without the internet
+- Works on Linux, Windows, Android, iPhone and iPad. Everything except online games and music from links works without the internet
 
 ## Install on Linux
 
@@ -163,6 +165,8 @@ Tap a tile to lift it, then tap it again to discard. Characters, tiles, places a
 
 ## Music
 
+![Playing a link](media/link.jpg)
+
 Open **Settings**, then **Music**. Choose LOFI, MY MUSIC or BOTH, set the music volume, pick a song from the list, or turn on shuffle.
 
 **Your own songs on Linux and Windows:** drag songs or a whole folder onto the game window. Or press ADD MY SONGS and put them in the folder that opens (`Summer Riichi` inside your music folder). Single songs you drag in are copied there. A folder you drag in is used where it is.
@@ -170,6 +174,17 @@ Open **Settings**, then **Music**. Choose LOFI, MY MUSIC or BOTH, set the music 
 **Your own songs on Android and iPhone:** press ADD MY SONGS and pick them. The app keeps its own copies, so remove a song with the X beside it to get the space back.
 
 MP3, OGG, OPUS, FLAC and WAV work. On iPhone, choose MP3, M4A or WAV. Songs from streaming apps like Spotify are locked and won't play. Your songs stay on your device.
+
+**Music from a link:** press PLAY A LINK, paste the address and press PLAY. On a computer you can also drag a link from your browser onto the window. These work:
+
+- a song file (MP3, OGG, OPUS, FLAC or WAV; phones play M4A too)
+- an internet radio station that sends MP3 (phones can play other kinds too), or its .m3u or .pls playlist
+- a podcast feed, which plays the first episode in it
+- a web page that has music on it for anyone to play
+
+Links that work are kept with your songs; X takes one out. YouTube, Spotify, Apple Music, SoundCloud and sites like them only play in their own page or app, so the game opens those in your browser and stops its own music. You play and stop them there. Phones only open secure (https) links.
+
+**In a game:** the screen in the middle of the table has a play/pause button and a stop button.
 
 ## Playing online
 
@@ -182,7 +197,7 @@ You have 40 seconds for each move, then the computer makes it for you. If somebo
 
 **What gets sent:** the moves, and which character and outfit you picked. No name, no account, no chat. Games pass through a free public relay run by HiveMQ or EMQX, which can see your internet address, as any server can. Everything after the first hello is encrypted between the host and each guest, and guests are only sent tiles they're allowed to see. The host's own game deals the tiles, so play with people you trust. Anyone who guesses the code can join, so share it only with friends.
 
-**With ONLINE off** the game makes no connections at all.
+**With ONLINE off** the game makes no connections, unless you play music from a link. Then it connects to that site, like a browser would.
 
 **Your own relay:** the free relays are public test servers, so they can be busy or down. Any MQTT server works instead. Close the game and add `"online_server": "mqtts://your.server:8883"` to its settings file: `~/.config/summer-riichi.json` on Linux, `%APPDATA%\summer-riichi.json` on Windows. Everybody at the table needs the same line.
 
@@ -219,6 +234,7 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py, tall.py
 | `main.py` | The window: drawing, sounds, buttons, cut-ins and the menu |
 | `online.py` | Online games: the relay connection, encryption, rooms, and what each player is sent |
 | `music.py` | The music player: the lofi tracks and your own songs |
+| `links.py` | Playing music from a link: finding the song on a page, downloading it, and radio stations |
 | `pads.py` | Game controllers |
 | `phone.py` | The phone version held sideways, and how it adapts to any screen. Run it on a computer to preview it |
 | `tall.py` | The same screens for a phone held upright |

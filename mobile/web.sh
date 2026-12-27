@@ -9,7 +9,7 @@ for f in pyodide.js pyodide.asm.js pyodide.asm.wasm python_stdlib.zip pyodide-lo
     cp fetched/package/$f $WEB/pyodide/
 done
 cp index.html $WEB/
-for f in main phone engine ai rules yaku wardrobe table3d upscale scenery splash music pads online tall; do cp ../$f.py $G/; done
+for f in main phone engine ai rules yaku wardrobe table3d upscale scenery splash music pads online tall links; do cp ../$f.py $G/; done
 cp pygame_shim.py $G/pygame.py
 cp -r ../art ../tiles ../fonts ../gallery ../outfits ../scenes ../splash ../film ../music $G/
 rm -f $G/art/table.png $G/art/tv.png $G/art/cover.png $G/scenes/*_table.jpg $G/scenes/*_table3d.jpg $G/scenes/over_table.webp $G/scenes/over_table3d.webp

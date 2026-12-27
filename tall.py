@@ -274,9 +274,9 @@ class Upright:
         box = pygame.Rect(44, top + 82, 632, 88)
         pygame.draw.rect(s, INK, box, border_radius=14)
         name = m.current[0] if m.current else "Nothing to play"
-        self.put("Now playing" if m.on and m.started else "Music is off" if not m.on else "", (box.x + 20, box.y + 10), 17, color=GOLD)
+        self.put("Paused" if m.on and m.paused else "Now playing" if m.on and m.started else "Music is off" if not m.on else "", (box.x + 20, box.y + 10), 17, color=GOLD)
         self.put(self.short(name, 26, 510), (box.x + 20, box.y + 38), 26, color=CREAM if m.on else "#8fb09a")
-        if m.on and m.started:
+        if m.playing():
             for i in range(5):
                 h = 10 + int(18 * abs(math.sin(self.now * (3 + i * .7) + i)))
                 pygame.draw.rect(s, CYAN, (box.right - 74 + i * 11, box.bottom - 18 - h, 7, h), border_radius=2)
@@ -295,8 +295,9 @@ class Upright:
             if m.source == key:
                 pygame.draw.polygon(s, GOLD, [(r.x + 14, r.y), (r.right, r.y), (r.right - 14, r.bottom), (r.x, r.bottom)], 5)
         y = top + 424
-        self.button((44, y, 310, 66), "ADD MY SONGS", lambda: self.music_do(m.add), "#c2453a", 23)
-        self.button((366, y, 310, 66), "SHUFFLE: " + ("ON" if m.shuffle else "OFF"), self.flip_shuffle, "#17666b", 23)
+        self.button((44, y, 206, 66), "ADD SONGS", lambda: self.music_do(m.add), "#c2453a", 21)
+        self.button((257, y, 206, 66), "PLAY A LINK", self.open_link, "#2c7fb0", 21)
+        self.button((470, y, 206, 66), "SHUFFLE " + ("ON" if m.shuffle else "OFF"), self.flip_shuffle, "#17666b", 18)
         self.put(self.short(m.message or "Pick songs from your phone. Tap X to take one out.", 18, 620), (CX, top + 512), 18, "center",
                  color=GOLD if m.message else PALE)
         songs = m.songs()
@@ -309,13 +310,13 @@ class Upright:
             on, hot = song == m.current, r.collidepoint(self.mouse)
             pygame.draw.rect(s, "#286152" if on or hot else "#173d36", r, border_radius=10)
             self.put(str(self.song_page * per + i + 1), (r.x + 48, r.centery), 21, "midright", color=GOLD if on else "#8fb09a")
-            own = song in m.mine
+            own = m.own(song)
             self.put(self.short(song[0], 24, 460 if own else 530), (r.x + 66, r.centery), 24, "midleft",
                      color=PINK if song[1] in m.bad else GOLD if on else CREAM)
             if on:
                 pygame.draw.rect(s, GOLD, r, 3, border_radius=10)
             self.buttons.append((r, lambda q=song: self.pick_song(q)))
-            if own and m.phone:
+            if own and (m.phone or m.is_link(song)):
                 x = pygame.Rect(r.right - 76, r.y + 5, 68, r.h - 10)
                 pygame.draw.rect(s, "#5b4030", x, border_radius=8)
                 self.put("X", x.center, 24, "center")

@@ -15,6 +15,7 @@ typedef struct { CGFloat x, y; } CGPoint;
 typedef struct { CGFloat width, height; } CGSize;
 typedef struct { CGPoint origin; CGSize size; } CGRect;
 typedef struct { NSUInteger location, length; } NSRange;
+typedef struct { unsigned long state; id __unsafe_unretained *itemsPtr; unsigned long *mutationsPtr; unsigned long extra[5]; } NSFastEnumerationState;
 @class NSString, NSError;
 
 @protocol NSObject
@@ -23,6 +24,7 @@ typedef struct { NSUInteger location, length; } NSRange;
 __attribute__((objc_root_class)) @interface NSObject <NSObject>
 + (instancetype)alloc;
 - (instancetype)init;
+- (void)performSelector:(SEL)what withObject:(id)object afterDelay:(double)seconds;
 @end
 @protocol NSCopying
 @end
@@ -36,6 +38,15 @@ __attribute__((objc_root_class)) @interface NSObject <NSObject>
 - (NSRange)rangeOfString:(NSString *)part;
 - (BOOL)isEqualToString:(NSString *)other;
 + (instancetype)stringWithFormat:(NSString *)format, ...;
+@end
+@class NSData;
+@interface NSString (More)
+- (BOOL)hasPrefix:(NSString *)start;
+- (instancetype)initWithData:(NSData *)data encoding:(NSUInteger)encoding;
+@end
+@interface NSArray : NSObject
++ (instancetype)arrayWithObjects:(const id[])objects count:(NSUInteger)count;
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state objects:(id __unsafe_unretained [])buffer count:(NSUInteger)count;
 @end
 @interface NSDictionary : NSObject
 + (instancetype)dictionaryWithObjects:(const id[])objects forKeys:(const id<NSCopying>[])keys count:(NSUInteger)count;
@@ -52,6 +63,7 @@ __attribute__((objc_root_class)) @interface NSObject <NSObject>
 @end
 @interface NSURL : NSObject
 @property(readonly, copy) NSString *path;
+@property(readonly, copy) NSString *absoluteString;
 + (instancetype)URLWithString:(NSString *)text;
 @end
 @interface NSURLRequest : NSObject
@@ -59,6 +71,22 @@ __attribute__((objc_root_class)) @interface NSObject <NSObject>
 + (instancetype)requestWithURL:(NSURL *)url;
 @end
 @interface NSURLResponse : NSObject
+@property(readonly, copy) NSURL *URL;
+@end
+@interface NSURLSessionDataTask : NSObject
+- (void)resume;
+- (void)cancel;
+@end
+@interface NSURLSession : NSObject
+@property(class, readonly, strong) NSURLSession *sharedSession;
+- (NSURLSessionDataTask *)dataTaskWithURL:(NSURL *)url completionHandler:(void (^)(NSData *data, NSURLResponse *response, NSError *error))handler;
+@end
+@interface NSJSONSerialization : NSObject
++ (NSData *)dataWithJSONObject:(id)object options:(NSUInteger)options error:(NSError **)error;
+@end
+@interface NSOperationQueue : NSObject
+@property(class, readonly, strong) NSOperationQueue *mainQueue;
+- (void)addOperationWithBlock:(void (^)(void))block;
 @end
 @interface NSHTTPURLResponse : NSURLResponse
 - (instancetype)initWithURL:(NSURL *)url statusCode:(NSInteger)code HTTPVersion:(NSString *)version headerFields:(NSDictionary *)fields;
@@ -74,7 +102,9 @@ __attribute__((objc_root_class)) @interface NSObject <NSObject>
 @interface UIResponder : NSObject
 @end
 @interface UIApplication : UIResponder
+@property(class, nonatomic, readonly) UIApplication *sharedApplication;
 @property(nonatomic, getter=isIdleTimerDisabled) BOOL idleTimerDisabled;
+- (void)openURL:(NSURL *)url options:(NSDictionary *)options completionHandler:(void (^)(BOOL done))handler;
 @end
 @protocol UIApplicationDelegate <NSObject>
 @end
@@ -115,6 +145,7 @@ int UIApplicationMain(int argc, char *argv[], NSString *app, NSString *delegate)
 @end
 @interface WKScriptMessage : NSObject
 @property(nonatomic, readonly, copy) id<NSObject> body;
+@property(nonatomic, readonly, copy) NSString *name;
 @end
 @protocol WKScriptMessageHandler <NSObject>
 - (void)userContentController:(WKUserContentController *)from didReceiveScriptMessage:(WKScriptMessage *)message;
@@ -137,5 +168,6 @@ int UIApplicationMain(int argc, char *argv[], NSString *app, NSString *delegate)
 @property(nonatomic, readonly, strong) UIScrollView *scrollView;
 - (instancetype)initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration;
 - (id)loadRequest:(NSURLRequest *)request;
+- (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id result, NSError *error))handler;
 @end
 #endif

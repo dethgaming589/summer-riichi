@@ -28,7 +28,7 @@ from wardrobe import BODY, COLOURS, OUTFITS, PEOPLE, SEATS, checked, colour_of, 
 from yaku import YAKU, english
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "2.10.2"                       # shown on the title screen; the same on every system
+VERSION = "2.11"                       # shown on the title screen; the same on every system
 CREDIT = "Created by: DethDatGamer A.K.A Jarron Person"
 W, H = 1280, 960                       # the stage; wider screens get more garden on both sides
 CX, CY = 640, 374                      # middle of the table
@@ -1169,7 +1169,7 @@ class App:
     def draw(self):
         self.buttons, self.named = [], {}
         {"splash": self.draw_splash, "people": self.draw_people, "online": self.draw_online, "join": self.draw_join, "lobby": self.draw_lobby,
-         "places": self.draw_places, "music": self.draw_music, "cover": self.draw_cover, "tiles": self.draw_designs,
+         "places": self.draw_places, "music": self.draw_music, "link": self.draw_link, "cover": self.draw_cover, "tiles": self.draw_designs,
          "wardrobe": self.draw_wardrobe, "settings": self.draw_settings, "sound": self.draw_sound, "gallery": self.draw_gallery,
          "title": self.draw_title, "game": self.draw_game, "help": self.draw_help}[self.scene]()
         if self.scene in ("cover", "title", "settings"):
@@ -1905,6 +1905,69 @@ class App:
         self.music_do(self.music.choose_source, source, self.now)
         self.show_current_song()
 
+    # ---- playing a link
+    typed = ""
+
+    def open_link(self):
+        if self.music.phone:
+            self.music.phone.ask()      # the phone's own keyboard, with its paste button
+            return
+        self.typed, self.scene = "", "link"
+        pygame.key.start_text_input()
+        pygame.key.set_repeat(400, 40)
+
+    def close_link(self):
+        pygame.key.set_repeat()
+        self.scene = "music"
+
+    def type_link(self, text):
+        self.typed = (self.typed + "".join(c for c in text if c.isprintable())).lstrip()[:1990]
+
+    def paste_link(self):
+        try:
+            self.type_link(pygame.scrap.get_text())
+        except (pygame.error, AttributeError):
+            self.music.message = "Nothing to paste. Copy a link first."
+
+    def play_link(self):
+        if self.typed.strip() and self.music.add_link(self.typed, self.now):
+            self.remember(**self.music.saved())
+            self.close_link()
+
+    def draw_link(self):
+        s, m = self.screen, self.music
+        self.backdrop(.8, 200)
+        top = H // 2 - 230
+        slab(s, (140, top, 1000, 460), (16, 44, 40, 245), GOLD, 26)
+        self.put("PLAY A LINK", (640, top + 52), 44, "center", big=True, color=GOLD, outline=5, slant=.2)
+        box = pygame.Rect(200, top + 104, 880, 74)
+        pygame.draw.rect(s, INK, box, border_radius=14)
+        pygame.draw.rect(s, CYAN, box, 3, border_radius=14)
+        shown, size = self.typed, 24
+        while shown and self.art.font(size).size(shown)[0] > 830:
+            shown = shown[1:]           # the end is what's being typed
+        r = self.put(shown or "https://", (box.x + 22, box.centery), size, "midleft", color=CREAM if shown else "#54706a")
+        if int(self.now * 2) % 2:
+            pygame.draw.rect(s, CYAN, (r.right + 3 if shown else box.x + 18, box.centery - 16, 3, 32))
+        lines = ["Paste a link to a song, a radio station, a podcast feed or a page with music on it.",
+                 "YouTube, Spotify and sites like them only play in their own page, so those open in your browser."]
+        if m.message and "link" in m.message:
+            lines[0] = m.message
+        for i, line in enumerate(lines):
+            self.put(line, (640, top + 212 + i * 32), 19, "center", color=GOLD if line == m.message else "#cfe6bf")
+        y = top + 290
+        self.button((200, y, 250, 72), "PASTE", self.paste_link, "#7d3fa0", 26)
+        self.button((470, y, 250, 72), "CLEAR", lambda: setattr(self, "typed", ""), "#5b4030", 26)
+        self.button((740, y, 340, 72), "PLAY", self.play_link, RED, 30)
+        self.button((470, y + 88, 250, 58), "BACK", self.close_link, "#17666b", 22)
+
+    # ---- the buttons on the table's own screen
+    def play_pause(self):
+        self.music_do(self.music.play_pause, self.now)
+
+    def stop_music(self):
+        self.music_do(self.music.switch, False)
+
     def flip_shuffle(self):
         self.music.shuffle = not self.music.shuffle
         self.remember(shuffle=self.music.shuffle)
@@ -1928,9 +1991,9 @@ class App:
         box = pygame.Rect(96, top + 80, 510, 92)
         pygame.draw.rect(s, INK, box, border_radius=14)
         name = m.current[0] if m.current else "Nothing to play"
-        self.put("Now playing" if m.on and m.started else "Music is off" if not m.on else "", (box.x + 20, box.y + 12), 17, color=GOLD)
+        self.put("Paused" if m.on and m.paused else "Now playing" if m.on and m.started else "Music is off" if not m.on else "", (box.x + 20, box.y + 12), 17, color=GOLD)
         self.put(self.short(name, 25, 400), (box.x + 20, box.y + 40), 25, color=CREAM if m.on else "#8fb09a")
-        if m.on and m.started:          # little bars that dance
+        if m.playing():                 # little bars that dance
             for i in range(5):
                 h = 10 + int(18 * abs(math.sin(self.now * (3 + i * .7) + i)))
                 pygame.draw.rect(s, CYAN, (box.right - 70 + i * 11, box.bottom - 18 - h, 7, h), border_radius=2)
@@ -1957,8 +2020,9 @@ class App:
             if m.source == key:
                 pygame.draw.polygon(s, GOLD, [(r.x + 14, r.y), (r.right, r.y), (r.right - 14, r.bottom), (r.x, r.bottom)], 5)
         y = top + 412
-        self.button((96, y, 246, 60), "ADD MY SONGS", lambda: self.music_do(m.add), "#c2453a", 20)
-        self.button((360, y, 246, 60), "SHUFFLE: " + ("ON" if m.shuffle else "OFF"), self.flip_shuffle, "#17666b", 20)
+        self.button((96, y, 162, 60), "ADD SONGS", lambda: self.music_do(m.add), "#c2453a", 17)
+        self.button((268, y, 162, 60), "PLAY A LINK", self.open_link, "#2c7fb0", 17)
+        self.button((440, y, 166, 60), "SHUFFLE " + ("ON" if m.shuffle else "OFF"), self.flip_shuffle, "#17666b", 14)
         if m.phone:
             lines = ["Pick songs from your phone. The game keeps its own copies.", "Tap X next to one of your songs to take it out."]
         else:
@@ -1976,13 +2040,13 @@ class App:
             pygame.draw.rect(s, "#286152" if on or hot else "#173d36", r, border_radius=10)
             number = self.song_page * 8 + i + 1
             self.put(str(number), (r.x + 44, r.centery), 19, "midright", color=GOLD if on else "#8fb09a")
-            own = song in m.mine
+            own = m.own(song)
             self.put(self.short(song[0], 21, 372 if own else 440), (r.x + 60, r.centery), 21, "midleft",
                      color=PINK if song[1] in m.bad else GOLD if on else CREAM)
             if on:
                 pygame.draw.rect(s, GOLD, r, 3, border_radius=10)
             self.buttons.append((r, lambda q=song: self.pick_song(q)))
-            if own and m.phone:
+            if own and (m.phone or m.is_link(song)):
                 x = pygame.Rect(r.right - 52, r.y + 4, 44, 40)
                 pygame.draw.rect(s, "#5b4030", x, border_radius=8)
                 self.put("X", x.center, 20, "center")
@@ -2001,8 +2065,12 @@ class App:
         self.button((940, y, 246, 64), "DONE", lambda: setattr(self, "scene", "settings"), RED, 30)
 
     def take_out(self, song):
-        """Phone only: forgets the app's copy of a song."""
-        self.music.phone.forget(song[1][5:])
+        """Forgets a link, or on a phone the app's copy of a song."""
+        if self.music.is_link(song):
+            self.music.forget_link(song)
+            self.remember(**self.music.saved())
+        else:
+            self.music.phone.forget(song[1][5:])
         if song == self.music.current:
             self.music.current = None
             self.music.step(1, self.now)
@@ -2105,9 +2173,11 @@ class App:
         s, g = self.screen, self.game
         if self.solid:
             self.draw_solid()
+            self.press_keys()
         else:
             self.full.blit(self.art.wide("table", self.full.get_size()), (0, 0))
             self.draw_centre()
+            self.press_keys()
             for seat in range(4):
                 self.draw_side(seat)
             for box in self.marks:
@@ -2225,13 +2295,15 @@ class App:
             return "AUTO-PLAY", "#2c7fb0"
         if self.my_go():
             return ("YOUR TURN" if self.req.type == "turn" else "TAKE IT?"), "#c2453a"
-        page = int(self.now / 3) % (4 if self.board[0] > self.board[1] else 3)
+        page = int(self.now / 3) % (5 if self.music.playing() else 4)
         order = g.ranking()
         me = order.index(0)
         if page == 1:
             gap = abs(g.players[order[1 if me == 0 else 0]].score - g.players[0].score)
             return (f"1ST BY {gap:,}" if me == 0 else f"YOU'RE {('', '2ND', '3RD', '4TH')[me]}: -{gap:,}"), None
-        if page == 3:                   # the phone's screen has no other room for these
+        if page == 4:
+            return "♪ " + self.short(self.music.current[0], 14, 190), None
+        if page == 3:
             return f"HONBA {g.honba}    BETS {g.sticks}", None
         if page == 2:
             return f"YOUR WIND: {R.WIND_NAMES[g.seat_wind(0) - 27].upper()}", None
@@ -2242,12 +2314,13 @@ class App:
         g = self.game
         up = None if self.shows else g.turn
         return (g.round_name, len(g.live), g.honba, g.sticks, tuple(g.dora), up, int(self.now * 3) % 2 if up is not None else 0,
-                g.dealer, self.screen_news(), tuple((p.score, bool(p.riichi)) for p in g.players))
+                g.dealer, self.screen_news(), tuple((p.score, bool(p.riichi)) for p in g.players),
+                self.music.playing(), bool(self.music.on and self.music.started))
 
     def draw_centre(self, k=1):
         """The table's screen, drawn k times its size so that it stays sharp when tilted."""
         g, s, art = self.game, self.screen, self.art
-        round_name, left, honba, sticks, dora, up, lit, dealer, (news, banner), people = self.screen_state()
+        round_name, left, honba, sticks, dora, up, lit, dealer, (news, banner), people, playing, music_on = self.screen_state()
         w, h = self.board
         wide = w > h * 1.5
         cx, cy = self.centre_at
@@ -2322,7 +2395,7 @@ class App:
             row = 48 + n * (tw + 2)             # the word and the tiles, side by side
             words("DORA", mx + 72 - row / 2 + 21, my - 14, 16, GOLD)
             bonus(mx + 72 + row / 2 - n * (tw + 2) / 2, my - 14 - tw * 2 / 3, tw)
-            ty, tw_, th_, size = my + 32, w - 2 * deep - 18, 24, 18
+            ty, tw_, th_, size, nx = my + 32, w - 2 * deep - 134, 24, 17, mx - 58
         else:
             words(round_name, mx, my - 61, 23, GOLD, True, 148)
             words(f"{left} TILES LEFT", mx, my - 40, 14, "#ff8a98" if low else CREAM)
@@ -2332,10 +2405,41 @@ class App:
             row = 44 + n * (tw + 2)             # the word and the tiles, side by side
             words("DORA", mx - row / 2 + 18, my + 1, 13, GOLD)
             bonus(mx + row / 2 - n * (tw + 2) / 2, my + 1 - tw * 2 / 3, tw)
-            words(f"HONBA {honba}    BETS {sticks}", mx, my + 33, 13, "#a9dcd8")
-            ty, tw_, th_, size = my + 56, w - 2 * deep - 12, 23, 14
-        fill(banner or ("#0b2e35" if not alarm else "#3a1622"), mx - tw_ / 2, ty - th_ / 2, tw_, th_, round_=5)
-        words(news, mx, ty, size, CREAM if banner else glow, room=tw_ - 10)
+            ty, tw_, th_, size, nx = my + 56, w - 2 * deep - 12, 23, 14, mx
+        fill(banner or ("#0b2e35" if not alarm else "#3a1622"), nx - tw_ / 2, ty - th_ / 2, tw_, th_, round_=5)
+        words(news, nx, ty, size, CREAM if banner else glow, room=tw_ - 10)
+        # the music: play or pause, and stop
+        for i, (x, y, bw, bh) in enumerate(self.music_keys()):
+            fill("#1f7a86" if i == 0 or music_on else "#12343a", mx + x, my + y, bw, bh, round_=6)
+            ix, iy, ink = mx + x + bw / 2, my + y + bh / 2, CREAM if i == 0 or music_on else "#4c6c70"
+            if i:
+                fill(ink, ix - 6, iy - 6, 12, 12, round_=1)
+            elif playing:
+                fill(ink, ix - 7, iy - 7, 5, 14, round_=1)
+                fill(ink, ix + 2, iy - 7, 5, 14, round_=1)
+            else:
+                pygame.draw.polygon(s, ink, [(round(x0 + (ix + a) * k), round(y0 + (iy + b) * k)) for a, b in ((-6, -8), (8, 0), (-6, 8))])
+
+    def music_keys(self):
+        """The two music buttons on the screen: x, y, width and height, measured from its middle."""
+        if self.board[0] > self.board[1] * 1.5:
+            return (28, 19, 52, 26), (86, 19, 52, 26)
+        return (-69, 20, 67, 23), (2, 20, 67, 23)
+
+    def press_keys(self):
+        """Makes the music buttons work where they appear on the table."""
+        if self.shows or self.req.type not in ("turn", "call") or self.scene != "game":
+            return
+        for (x, y, w, h), act in zip(self.music_keys(), (self.play_pause, self.stop_music)):
+            if self.solid:
+                pts = [self.camera.at(u, v, 2)[:2] for u in (x, x + w) for v in (y, y + h)]
+                left, top = min(p[0] for p in pts), min(p[1] for p in pts)
+                r = pygame.Rect(left, top, max(p[0] for p in pts) - left, max(p[1] for p in pts) - top)
+            else:
+                r = pygame.Rect(CX + x, CY + y, w, h)
+            self.buttons.append((r.inflate(4, 30 if self.PHONE else 12), act))
+            if r.collidepoint(self.mouse):
+                pygame.draw.rect(self.screen, GOLD, r.inflate(4, 4), 3, border_radius=7)
 
     def table_tile(self, tile, x, y, seat, w, sideways=False, stand=False, tag=None):
         glow = tile is not None and kind(tile) in self.game.dora
@@ -2926,6 +3030,8 @@ class App:
             self.goto("title")
         elif self.scene == "join":
             self.goto("online")
+        elif self.scene == "link":
+            self.close_link()
         elif self.scene in ("sound", "music"):
             self.scene = "settings"
         elif self.scene != "title":
@@ -3165,6 +3271,16 @@ class App:
             self.pad_back()
         elif self.scene == "people" and k == pygame.K_ESCAPE:
             self.scene = "wardrobe"
+        elif self.scene == "link":
+            held = pygame.key.get_mods()
+            if k == pygame.K_ESCAPE:
+                self.close_link()
+            elif k in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.play_link()
+            elif k == pygame.K_BACKSPACE:
+                self.typed = "" if held & pygame.KMOD_CTRL else self.typed[:-1]
+            elif k == pygame.K_v and held & (pygame.KMOD_CTRL | pygame.KMOD_META) or k == pygame.K_INSERT and held & pygame.KMOD_SHIFT:
+                self.paste_link()
         elif self.scene in ("sound", "music") and k == pygame.K_ESCAPE:
             self.scene = "settings"
         elif self.scene in ("tiles", "wardrobe", "settings", "places") and k == pygame.K_ESCAPE:
@@ -3244,6 +3360,10 @@ class App:
                     self.mouse_up()
                 elif e.type == pygame.KEYDOWN:
                     self.key(e.key)
+                elif e.type == pygame.TEXTINPUT and self.scene == "link":
+                    self.type_link(e.text)
+                elif e.type == pygame.DROPTEXT:     # a link dragged from the browser
+                    self.music_do(self.music.add_link, e.text, self.now)
                 elif e.type == pygame.DROPFILE:
                     self.music_do(self.music.dropped, e.file, self.now)
                     self.show_current_song()
@@ -3262,9 +3382,13 @@ class Quiet:
     """Stands in for the sounds while the preview plays."""
     on, volume, mode, device, current = False, 0, "speakers", None, None
     changed = -99.0
+    started = False
 
     def play(self, name, seat=None):
         pass
+
+    def playing(self):
+        return False
 
     def tick(self, now, step):
         pass

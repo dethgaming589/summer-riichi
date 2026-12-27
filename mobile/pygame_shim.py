@@ -328,6 +328,12 @@ class songs:
     fresh = staticmethod(lambda: J.songFresh())
     pick = staticmethod(lambda: J.songPick())
     forget = staticmethod(lambda key: J.songForget(int(key)))
+    pause = staticmethod(lambda: J.songRest(True))
+    carry_on = staticmethod(lambda: J.songRest(False))
+    ask = staticmethod(lambda: J.linkAsk())             # shows a box to type or paste a link in
+    typed = staticmethod(lambda: J.linkTyped())
+    page = staticmethod(lambda url: J.linkPage(url))    # None until the page has been fetched
+    open = staticmethod(lambda url: J.linkOpen(url))    # in the phone's browser
 
     @staticmethod
     def mine():

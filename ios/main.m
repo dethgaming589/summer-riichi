@@ -57,9 +57,11 @@ static NSString *const HOME = @"riichi://game/";
     setup.allowsInlineMediaPlayback = YES;
     setup.mediaTypesRequiringUserActionForPlayback = 0;
     // what the page can ask for: to follow the way the phone is held, or to stay one way
-    [setup.userContentController addScriptMessageHandler:self name:@"turn"];
+    // ... to show a site in Safari, and to fetch a page that somebody wants music from
+    for (NSString *name in @[@"turn", @"open", @"read"]) [setup.userContentController addScriptMessageHandler:self name:name];
     [setup.userContentController addUserScript:[[WKUserScript alloc]
-        initWithSource:@"window.IOS=true; window.host={turn:way=>webkit.messageHandlers.turn.postMessage(String(way))};"
+        initWithSource:@"window.IOS=true; window.host={turn:way=>webkit.messageHandlers.turn.postMessage(String(way)),"
+                        "open:url=>webkit.messageHandlers.open.postMessage(String(url)),read:url=>webkit.messageHandlers.read.postMessage(String(url))};"
          injectionTime:0 forMainFrameOnly:YES]];
 
     UIColor *ground = [UIColor colorWithRed:22 / 255.0 green:36 / 255.0 blue:31 / 255.0 alpha:1];
@@ -91,8 +93,33 @@ static NSString *const HOME = @"riichi://game/";
 }
 
 - (void)userContentController:(WKUserContentController *)from didReceiveScriptMessage:(WKScriptMessage *)message {
-    self.way = [message.body description];
+    NSString *said = [message.body description];
+    if ([message.name isEqualToString:@"open"]) {
+        if ([said hasPrefix:@"https://"] && [NSURL URLWithString:said])
+            [UIApplication.sharedApplication openURL:[NSURL URLWithString:said] options:@{} completionHandler:nil];
+        return;
+    }
+    if ([message.name isEqualToString:@"read"]) {
+        if ([said hasPrefix:@"https://"]) [self read:said];
+        return;
+    }
+    self.way = said;
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
+}
+
+- (void)read:(NSString *)link {
+    NSURL *url = [NSURL URLWithString:link];
+    if (!url) return;
+    NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithURL:url
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            NSString *text = data && data.length < 3000000 ? [[NSString alloc] initWithData:data encoding:4] : nil;    // 4: UTF-8
+            NSArray *answer = @[link, @{@"url": text ? response.URL.absoluteString : link, @"text": text ? text : @""}];
+            NSData *packed = [NSJSONSerialization dataWithJSONObject:answer options:0 error:NULL];
+            NSString *call = [NSString stringWithFormat:@"gotPage(...%@)", [[NSString alloc] initWithData:packed encoding:4]];
+            [NSOperationQueue.mainQueue addOperationWithBlock:^{ [self.web evaluateJavaScript:call completionHandler:nil]; }];
+        }];
+    [task resume];
+    [task performSelector:@selector(cancel) withObject:nil afterDelay:15];      // a station never ends
 }
 
 - (NSUInteger)supportedInterfaceOrientations {

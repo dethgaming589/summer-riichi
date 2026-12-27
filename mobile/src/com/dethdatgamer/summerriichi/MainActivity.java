@@ -25,6 +25,12 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.io.ByteArrayInputStream;
+import org.json.JSONObject;
+import org.json.JSONException;
+import java.net.URL;
+import java.net.HttpURLConnection;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Collections;
 
@@ -79,6 +85,7 @@ public class MainActivity extends Activity {
                         // falls through to "not found"
                     }
                 }
+                if (url.startsWith("https://") && !url.startsWith(HOME)) return null;     // music from a link
                 return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null,
                         new ByteArrayInputStream(new byte[0]));
             }
@@ -120,6 +127,58 @@ public class MainActivity extends Activity {
 
     /** What the page can ask the app to do: follow the way the phone is held, or stay one way. */
     private final class Host {
+        /** Shows a site in the phone's browser. */
+        @JavascriptInterface
+        public void open(String url) {
+            if (!url.startsWith("https://")) return;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
+            } catch (RuntimeException none) {
+                // no browser on this phone
+            }
+        }
+
+        /** Fetches a page somebody asked to play music from, and hands its text to the game. */
+        @JavascriptInterface
+        public void read(final String url) {
+            if (!url.startsWith("https://")) return;
+            new Thread() {
+                @Override
+                public void run() {
+                    String answer = "{}";
+                    try {
+                        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                        c.setConnectTimeout(12000);
+                        c.setReadTimeout(12000);
+                        c.setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; SummerRiichi)");
+                        try {
+                            String kind = String.valueOf(c.getContentType()).toLowerCase(java.util.Locale.ROOT);
+                            boolean text = kind.contains("text") || kind.contains("xml") || kind.contains("html")
+                                    || kind.contains("mpegurl") || kind.contains("scpls");
+                            if (c.getResponseCode() == 200 && text) {
+                                InputStream in = c.getInputStream();
+                                ByteArrayOutputStream got = new ByteArrayOutputStream();
+                                byte[] some = new byte[16384];
+                                for (int n; got.size() < 3000000 && (n = in.read(some)) > 0; ) got.write(some, 0, n);
+                                answer = new JSONObject().put("url", c.getURL().toString()).put("text", got.toString("UTF-8")).toString();
+                            }
+                        } finally {
+                            c.disconnect();
+                        }
+                    } catch (IOException | JSONException | RuntimeException trouble) {
+                        // the game opens the site in the browser instead
+                    }
+                    final String call = "gotPage(" + JSONObject.quote(url) + "," + answer + ")";
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (web != null) web.evaluateJavascript(call.replace("\u2028", " ").replace("\u2029", " "), null);
+                        }
+                    });
+                }
+            }.start();
+        }
+
         @JavascriptInterface
         public void turn(final String way) {
             runOnUiThread(new Runnable() {

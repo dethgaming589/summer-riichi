@@ -32,7 +32,7 @@ for lib in /usr/lib/libSystem.B.dylib /usr/lib/libobjc.A.dylib CoreFoundation Fo
     printf -- "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios ]\ninstall-name: '%s'\n...\n" "$path" > $stub
     LIBS="$LIBS $stub"
 done
-clang -target arm64-apple-ios16.4 -Os -fobjc-arc -fno-stack-protector -Wall -Wno-objc-root-class -c main.m -o out/main.o
+clang -target arm64-apple-ios16.4 -Os -fobjc-arc -fblocks -fno-stack-protector -Wall -Wno-objc-root-class -c main.m -o out/main.o
 LD=$(command -v ld64.lld || ls /usr/lib/llvm-*/bin/ld64.lld | tail -1)
 "$LD" -arch arm64 -platform_version ios 16.4 17.0 -undefined dynamic_lookup -fixup_chains -adhoc_codesign -dead_strip \
     -o $APP/SummerRiichi out/main.o $LIBS
