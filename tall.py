@@ -105,11 +105,12 @@ class Upright:
         y = top + 86 + gap // 8
         self.put("SUMMER", (CX, y), 92, "center", big=True, color=GOLD, outline=7, slant=.22, edge=INK, shadow=PINK)
         self.put("RIICHI", (CX, y + 108), 116, "center", big=True, color=CREAM, outline=8, slant=.22, edge="#a01848", shadow=INK)
+        self.put(main.CREDIT, (CX, y + 188), 25, "center", color=GOLD, outline=4)
         choices = [("SHORT GAME", lambda: self.new_game(1), RED), ("FULL GAME", lambda: self.new_game(2), "#7d3fa0"),
                    ("HOW TO PLAY", lambda: self.goto("help"), "#17666b")]
         if self.is_online():
             choices.insert(0, ("PLAY ONLINE", self.open_online, "#2c7fb0"))
-        y += 186 + gap // 8
+        y += 214 + gap // 8
         step = 122 if len(choices) < 4 else 100
         for label, act, color in choices:
             self.button((130, y, 460, step - 14), label, act, color, 36)

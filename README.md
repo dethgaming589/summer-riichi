@@ -264,6 +264,8 @@ pyinstaller --onefile --windowed --name SummerRiichi --icon icon.ico --add-data 
 
 ## Credits
 
+Created by Jarron Person.
+
 Music: 23 tracks composed in code for this game, no samples used.
 Tile pictures: FluffyStuff, riichi-mahjong-tiles (public domain, CC0).
 AMD FidelityFX Super Resolution 1.0 and NVIDIA Image Scaling 1.0.3 (MIT licences, in `shaders/`).

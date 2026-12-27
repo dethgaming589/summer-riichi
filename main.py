@@ -28,7 +28,8 @@ from wardrobe import BODY, COLOURS, OUTFITS, PEOPLE, SEATS, checked, colour_of, 
 from yaku import YAKU, english
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "2.9.2"                       # shown on the title screen; the same on every system
+VERSION = "2.9.3"                       # shown on the title screen; the same on every system
+CREDIT = "Created by: Jarron Person"
 W, H = 1280, 960                       # the stage; wider screens get more garden on both sides
 CX, CY = 640, 374                      # middle of the table
 PINK, GOLD, CYAN, RED, GREEN = "#ff4f8b", "#ffd24a", "#4fe0ff", "#d8323c", "#5cf0a0"
@@ -1175,6 +1176,11 @@ class App:
             r = im.get_rect(bottomleft=(self.ox - self.slack + 24, self.full.get_height() - 14))
             pygame.draw.rect(self.full, INK, r.inflate(24, 12), border_radius=12)
             self.full.blit(im, r)
+        if self.scene == "cover":
+            im = self.art.text(CREDIT, 24, color=GOLD)
+            r = im.get_rect(bottomright=(self.full.get_width() - self.ox + self.slack - 24, self.full.get_height() - 14))
+            pygame.draw.rect(self.full, INK, r.inflate(24, 12), border_radius=12)
+            self.full.blit(im, r)
         self.draw_song_note()
         if self.net and self.scene == "game":
             self.draw_net()
@@ -1304,6 +1310,7 @@ class App:
         self.put("RIICHI", (640, 236), 128, "center", big=True, color=CREAM, outline=8, slant=.22,
                  edge="#a01848", shadow=INK)
         self.put("夏 休 み リ ー チ", (640, 330), 30, "center", big=True, color=PINK, outline=4, edge=CREAM)
+        self.put(CREDIT, (640, 374), 24, "center", color=GOLD, outline=4)
         for i, (label, sub, act) in enumerate((
                 ("SHORT GAME", "East round, about 15 minutes", lambda: self.new_game(1)),
                 ("FULL GAME", "East and South rounds", lambda: self.new_game(2)),

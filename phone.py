@@ -73,9 +73,10 @@ class PhoneApp(App):
         for seat, x, size, mood in ((2, -30, 400, "fierce"), (0, 150, 380, "fierce"),
                                     (1, 775, 400, "neutral"), (3, 985, 380, "happy")):
             self.stand_out(self.art.portrait(CAST[seat], mood, size), x, H - size + 14 + bob(x), {0: -.8, 1: .8, 2: -1, 3: 1}[seat])
-        self.put("SUMMER", (640, 66), 78, "center", big=True, color=GOLD, outline=6, slant=.22, edge=INK, shadow=PINK)
-        self.put("RIICHI", (640, 158), 98, "center", big=True, color=CREAM, outline=7, slant=.22,
+        self.put("SUMMER", (640, 58), 76, "center", big=True, color=GOLD, outline=6, slant=.22, edge=INK, shadow=PINK)
+        self.put("RIICHI", (640, 147), 94, "center", big=True, color=CREAM, outline=7, slant=.22,
                  edge="#a01848", shadow=INK)
+        self.put(main.CREDIT, (640, 219), 21, "center", color=GOLD, outline=4)
         choices = [("SHORT GAME", lambda: self.new_game(1), RED), ("FULL GAME", lambda: self.new_game(2), "#7d3fa0"),
                    ("HOW TO PLAY", lambda: self.goto("help"), "#17666b")]
         if self.is_online():
