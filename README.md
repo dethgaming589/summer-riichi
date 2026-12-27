@@ -34,6 +34,10 @@ Riichi mahjong drawn like an early-90s TV anime. Play against three computer riv
 |---|---|
 | ![Playing with a controller](media/controller.jpg) | ![Settings](media/settings.jpg) |
 
+### Winning a hand
+
+![The win screen, with the yaku and points](media/win.jpg)
+
 ### On iPhone and iPad
 
 ![Upright and sideways](media/iphone.jpg)
