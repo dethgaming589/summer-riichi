@@ -46,6 +46,7 @@ class Film:
 
 class PhoneApp(App):
     PHONE = True
+    VISUAL_RATE = 1 / 14
     camera = table3d.Camera(640, 222, 32, 1300, 1255)
     board = 348, 142
     throw = 200, 310
@@ -337,6 +338,10 @@ class PhoneApp(App):
             return
         late = sorted(self.slow)[len(self.slow) // 2]
         if len(self.slow) >= (24 if late > 3 else 60) and late > 1.75 and self.level + 1 < len(self.LEVELS):
+            if self.visual_now() and self.VISUAL_RATE < .2 and self.scene in ("game", "visuals"):
+                self.VISUAL_RATE *= 1.7         # the moving picture gives way first
+                self.slow = []
+                return
             self.level = min(self.level + (2 if late > 3 else 1), len(self.LEVELS) - 1)
             self.remember(detail=self.level)
             self.fitted = None

@@ -154,6 +154,11 @@ class Upright:
         high = min(300, (main.H - top - 170) // 3 - 22)
         return 2, 333, high, 22, top, 50
 
+    def visuals_grid(self):
+        top, H = self.notch + 78, main.H
+        high = min(330, (H - top - 262) // 3 - 14)
+        return 2, 333, high, 14, top, ((24, H - 236, 326, 62), (370, H - 236, 326, 62))
+
     def people_grid(self):
         top = self.notch + 80
         high = (main.H - top - 112) // 6
@@ -298,15 +303,16 @@ class Upright:
         self.button((44, y, 206, 66), "ADD SONGS", lambda: self.music_do(m.add), "#c2453a", 21)
         self.button((257, y, 206, 66), "PLAY A LINK", self.open_link, "#2c7fb0", 21)
         self.button((470, y, 206, 66), "SHUFFLE " + ("ON" if m.shuffle else "OFF"), self.flip_shuffle, "#17666b", 18)
-        self.put(self.short(m.message or "Pick songs from your phone. Tap X to take one out.", 18, 620), (CX, top + 512), 18, "center",
+        self.button((44, y + 76, 632, 60), "VISUALIZER: " + self.visual_label(), self.open_visuals, "#7d3fa0", 23)
+        self.put(self.short(m.message or "Pick songs from your phone. Tap X to take one out.", 18, 620), (CX, top + 580), 18, "center",
                  color=GOLD if m.message else PALE)
         songs = m.songs()
         pages = max(1, (len(songs) + per - 1) // per)
         self.song_page = min(self.song_page, pages - 1)
         bottom = top + min(H - self.notch - 16, 1250 + spare // 2)
-        step = (bottom - 104 - (top + 536)) // per
+        step = (bottom - 104 - (top + 602)) // per
         for i, song in enumerate(songs[self.song_page * per:][:per]):
-            r = pygame.Rect(44, top + 536 + i * step, 632, step - 8)
+            r = pygame.Rect(44, top + 602 + i * step, 632, step - 8)
             on, hot = song == m.current, r.collidepoint(self.mouse)
             pygame.draw.rect(s, "#286152" if on or hot else "#173d36", r, border_radius=10)
             self.put(str(self.song_page * per + i + 1), (r.x + 48, r.centery), 21, "midright", color=GOLD if on else "#8fb09a")

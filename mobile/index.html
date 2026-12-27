@@ -46,6 +46,13 @@ window.riichi = {
   canvas(w,h,alpha,q){ const c = mk(Math.ceil(w*q),Math.ceil(h*q)); if(!alpha){ const x=c.getContext('2d'); x.fillStyle='#000'; x.fillRect(0,0,c.width,c.height);} return c; },
   corner(x,q,ox,oy){ x.setTransform(q,0,0,q,ox*q,oy*q); },
   flipped(c,s,w,h,fx,fy){ c.save(); c.translate(fx?w:0,fy?h:0); c.scale(fx?-1:1,fy?-1:1); c.drawImage(s,0,0,w,h); c.restore(); },
+  paint(c,todo,k){ c.save(); c.scale(k,k); c.lineJoin='round'; c.lineCap='butt';     // the visualizers: a whole picture in one call
+    for(const one of todo.split(';')){ const kind=one[0], v=one.slice(1).split(',').map(Number), col='rgb('+v[0]+','+v[1]+','+v[2]+')'; c.beginPath(); let line=0;
+      if(kind==='r'){ if(v[7]&&c.roundRect) c.roundRect(v[3],v[4],v[5],v[6],Math.min(v[7],v[5]/2,v[6]/2)); else c.rect(v[3],v[4],v[5],v[6]); }
+      else if(kind==='c'){ line=v[6]; c.arc(v[3],v[4],line ? Math.max(.1,v[5]-line/2) : v[5],0,6.2832); }
+      else { line=v[3]; for(let i=4;i<v.length;i+=2) i===4 ? c.moveTo(v[i],v[i+1]) : c.lineTo(v[i],v[i+1]); if(kind==='p') c.closePath(); }
+      if(line){ c.strokeStyle=col; c.lineWidth=line; c.stroke(); } else { c.fillStyle=col; c.fill(); } }
+    c.restore(); },
   film(name,c,w,h){ try { return showFilm(name,c,w,h); } catch(e){ return -1; } },
   shape(){ if(!shape) measure(); return shape; },
   stage(w,h,ox,oy){ stage=[w,h,ox,oy]; fit(); },
@@ -84,6 +91,7 @@ window.riichi = {
   songPlay(where){ playSong(where); }, songStop(){ turn++; wanted=resting=false; songState='off'; player.pause(); },
   songVolume(v){ player.volume=Math.max(0,Math.min(1,v)); }, songState(){ return songState; },
   songFresh(){ const n=news; news=0; return n; }, songMine(){ return JSON.stringify(mine); },
+  songAt(){ return player.currentTime||0; }, songLevels(){ return levelsNow(); },
   songRest(on){ resting=on; if(on) player.pause(); else wakeSong(); },
   linkAsk(){ asking=true; if(!held) askLink(); }, linkTyped(){ const t=typedLink; typedLink=''; return t; },
   linkPage(u){ return readPage(u); }, linkOpen(u){ if(window.host&&host.open) host.open(u); else open(u,'_blank','noopener'); },
@@ -104,13 +112,24 @@ player.onended = () => { songState='ended'; }; player.onerror = () => { if(wante
 const store = (mode, act) => new Promise((ok,no) => { const o=indexedDB.open('summer-riichi-songs',1); o.onupgradeneeded=()=>o.result.createObjectStore('songs',{keyPath:'id',autoIncrement:true}); o.onerror=()=>no(o.error);
   o.onsuccess=()=>{ const db=o.result, t=db.transaction('songs',mode), r=act(t.objectStore('songs')); t.oncomplete=()=>{ db.close(); ok(r&&r.result); }; t.onerror=t.onabort=()=>{ db.close(); no(t.error); }; }; });
 async function listSongs(){ const found=[]; await store('readonly', s => { s.openCursor().onsuccess = e => { const c=e.target.result; if(c){ found.push([c.value.id,c.value.title]); c.continue(); } }; }); mine=found; }
-async function playSong(where){ const me=++turn; wanted=true; resting=false; songState='loading'; player.pause();
+async function playSong(where){ const me=++turn; wanted=true; resting=false; heard=null; songState='loading'; player.pause();
   if(/^https?:/.test(where)){ player.src=where; setTimeout(()=>{ if(me===turn&&songState==='loading') songState='bad'; },20000);   // a link: a song or a radio station
     try { await player.play(); if(me===turn) songState='playing'; } catch(e){ if(me===turn) songState = e.name==='NotAllowedError' ? 'playing' : 'bad'; } return; }
   try { const blob = where.startsWith('mine:') ? (await store('readonly', s => s.get(+where.slice(5)))).blob : await (await fetch('game/music/'+(window.IOS ? where.replace(/ogg$/,'m4a') : where))).blob();
-    if(me!==turn) return; if(songUrl) URL.revokeObjectURL(songUrl); player.src=songUrl=URL.createObjectURL(blob); songState='playing'; if(!document.hidden) await player.play(); }
+    if(me!==turn) return; heard=null; if(where.startsWith('mine:')) hearSong(blob,me); if(songUrl) URL.revokeObjectURL(songUrl); player.src=songUrl=URL.createObjectURL(blob); songState='playing'; if(!document.hidden) await player.play(); }
   catch(e){ if(me===turn && e.name!=='NotAllowedError' && e.name!=='AbortError') songState='bad'; } }
 const wakeSong = () => { if(wanted && !resting && songState==='playing' && player.paused && !document.hidden) player.play().catch(()=>{}); };
+// ---- how loud your own song is, for the visualizers: low, middle and high notes, 15 times a second
+let heard=null;
+async function hearSong(blob,me){ heard=null; try { if(blob.size>25e6) return;
+  const ctx=new OfflineAudioContext(1,1,22050), a=(await ctx.decodeAudioData(await blob.arrayBuffer())).getChannelData(0); if(me!==turn) return;
+  const step=1470, rows=[[],[],[]]; let lo=0, md=0;
+  for(let i=0;i+step<=a.length;i+=step){ let A=0,B=0,C=0; for(let j=i;j<i+step;j++){ const x=a[j]; lo+=(x-lo)*.05; md+=(x-md)*.42; A+=lo*lo; B+=(md-lo)*(md-lo); C+=(x-md)*(x-md); }
+    rows[0].push(Math.sqrt(A)); rows[1].push(Math.sqrt(B)); rows[2].push(Math.sqrt(C)); if(i%(step*300)===0){ await new Promise(k=>setTimeout(k,8)); if(me!==turn) return; } }
+  heard=rows.map(r=>{ const s=[...r].sort((p,q)=>p-q), l=s[s.length/12|0]*.8, h=s[Math.min(s.length-1,s.length*.98|0)]; return r.map(v=>Math.min(1,Math.max(0,(v-l)/(h-l+1e-9)))); });
+} catch(e){ console.warn(e); } }
+function levelsNow(){ if(!heard) return null; const x=player.currentTime*15, i=Math.floor(x), f=x-i, g=r=>i+1<r.length ? r[i]+(r[i+1]-r[i])*f : 0, [a,b,c]=heard.map(g), m=(p,q,k)=>p+(q-p)*k;
+  return [a,a,m(a,b,.35),m(a,b,.75),b,m(b,c,.4),m(b,c,.8),c]; }
 // ---- playing a link: a box to paste it in, and what its page says
 function askLink(){ asking=false; if(typing) return; typing=true; const d=document.createElement('div'); d.id='link';
   d.innerHTML='<form><b>PLAY A LINK</b><p>A song, a radio station, a podcast feed or a page with music on it. YouTube, Spotify and sites like them open in your browser.</p><input type="text" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="https://"><div><button type="button">CANCEL</button><button>PLAY</button></div></form>';

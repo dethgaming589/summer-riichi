@@ -188,6 +188,20 @@ def console(cam, face, w, h, z=2):
     return s, (x0, y0)
 
 
+def on_screen(cam, face, x, y, w, h, z=2, k=1):
+    """A picture lying on part of that screen, measured from the middle of the table."""
+    far = [cam.at(u, y, z) for u in (x, x + w)]
+    near = [cam.at(u, y + h, z) for u in (x, x + w)]
+    x0, y0 = math.floor(min(far[0][0], near[0][0])), math.floor(far[0][1])
+    size = math.ceil(max(far[1][0], near[1][0])) + 1 - x0, math.ceil(near[0][1]) + 1 - y0
+    s = pygame.Surface((size[0] * k, size[1] * k), pygame.SRCALPHA)
+    row = lambda e: ((e[0][0] - x0) * k, (e[1][0] - x0) * k, (e[0][1] - y0) * k)
+    warp(s, face, row(far), row(near), far[0][2], near[0][2])
+    if k > 1:
+        s = pygame.transform.smoothscale(s, size)
+    return s, (x0, y0)
+
+
 def block(art, tile, w, angle=0, glow=False, lean=0, deep=None):
     """A tile standing in front of you: the picture plus its top edge.
 

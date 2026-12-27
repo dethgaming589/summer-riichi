@@ -251,6 +251,7 @@ class Radio(threading.Thread):
         self.dead = self.stopped = self.paused = False
         self.loud = 1.0
         self.channel = None
+        self.measured, self.recent, self.on_air = {}, [], (None, 0.0)
         self.begun = time.monotonic()
         self.start()
 
@@ -300,6 +301,13 @@ class Radio(threading.Thread):
         raw = pygame.mixer.Sound(io.BytesIO(b"".join(frames))).get_raw()
         keep = round(length * rate) * channels * abs(bits) // 8
         sound = pygame.mixer.Sound(buffer=raw[-keep:])
+        if abs(bits) == 16:             # for the visualizers: how loud it is, compared with the last few pieces
+            import beats
+            self.recent = [*self.recent[-5:], beats.measure(raw[-keep:], rate, channels)]
+            rows = [sum((p[i] for p in self.recent), []) for i in range(3)]
+            table, last = beats.spread(rows), len(self.recent[-1][0])
+            self.measured = dict([*self.measured.items()][-16:])
+            self.measured[id(sound)] = [row[-last:] for row in table.rows]
         while not self.stopped:
             try:
                 self.pieces.put(sound, timeout=.5)
@@ -333,6 +341,16 @@ class Radio(threading.Thread):
                 c.play(sound)
                 c.set_volume(self.loud)
         return True
+
+    def levels(self):
+        """What the visualizers see: the levels of what is on air now."""
+        import beats
+        sound = self.channel and self.channel.get_sound()
+        if sound is None or id(sound) not in self.measured:
+            return None
+        if self.on_air[0] != id(sound):
+            self.on_air = id(sound), time.monotonic()
+        return beats.Table(self.measured[id(sound)]).at(time.monotonic() - self.on_air[1])
 
     def loudness(self, v):
         self.loud = v

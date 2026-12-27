@@ -71,6 +71,7 @@ The players, teams and jerseys are made up for this game.
 - 23 original lofi tracks, plus a player for your own songs
 - Play music from a link: a song, a radio station, a podcast feed or a page with music on it
 - Play, pause and stop buttons on the screen in the middle of the table
+- 30 visualizers on that screen, little moving scenes that follow the music
 - Fills any screen from edge to edge: widescreen, ultrawide, tablets and phones, with no black bars
 - On Android and iPhone, turn the phone any time, even in the middle of a hand: there's a layout for upright and one for sideways
 - Plays with a game controller, mouse, keyboard or touch
@@ -126,6 +127,7 @@ Click a tile to discard it and click the buttons to call or win.
 | N | Auto-pass calls (you can still win) |
 | Y | Yaku list |
 | D | Next tile design |
+| V | Next visualizer |
 | P | Next place |
 | O | Characters and outfits |
 | S | Settings: volume, resolution, upscaling, 3D table |
@@ -186,6 +188,14 @@ Links that work are kept with your songs; X takes one out. YouTube, Spotify, App
 
 **In a game:** the screen in the middle of the table has a play/pause button and a stop button.
 
+### Visualizers
+
+![The 30 visualizers](media/visualizers.jpg)
+
+Thirty moving scenes play on the screen in the middle of the table: a boombox, a koi pond, a night train, a dance crew and more. A new one comes up every 30 seconds. To pick one, or turn them off, open **Music** and press **VISUALIZER**. In a game, V changes to the next one. Tap or click the top of the screen to hide the round's details and see the whole scene.
+
+They follow the music that's playing: the game's own tracks, your songs and, on computers, radio stations. For links on phones the scenes move to a steady made-up beat, because the phone doesn't let the game listen in.
+
 ## Playing online
 
 1. Open **Settings** and switch **ONLINE** on. **PLAY ONLINE** appears on the title screen.
@@ -217,7 +227,7 @@ Not included: pao (liability payments), and ron on a closed kan for thirteen orp
 
 ## About the source code
 
-About 7,900 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
+About 9,800 lines of Python. The rules know nothing about the graphics, so the game can be tested or changed without opening a window.
 
 ```
 rules.py  ->  engine.py  ->  main.py  ->  phone.py, tall.py
@@ -234,6 +244,8 @@ rules.py  ->  engine.py  ->  main.py  ->  phone.py, tall.py
 | `main.py` | The window: drawing, sounds, buttons, cut-ins and the menu |
 | `online.py` | Online games: the relay connection, encryption, rooms, and what each player is sent |
 | `music.py` | The music player: the lofi tracks and your own songs |
+| `visuals.py` | The 30 visualizers. Each one is a short function, so it's easy to add your own |
+| `beats.py`, `levels.py` | How loud the music is at every moment, for the visualizers |
 | `links.py` | Playing music from a link: finding the song on a page, downloading it, and radio stations |
 | `pads.py` | Game controllers |
 | `phone.py` | The phone version held sideways, and how it adapts to any screen. Run it on a computer to preview it |

@@ -249,6 +249,11 @@ def warp(dst, src, top, bottom, far, near):
     J.warp(dst.cx, src.cv, *top, *bottom, far, near, dst.q)
 
 
+def paint(dst, todo, k):
+    """Draws many shapes at once (see PhonePen in visuals.py)."""
+    J.paint(dst.cx, todo, k)
+
+
 def film(name, dst):
     """Copies the picture a film is showing now.  Returns how far along it is, or -1 if it isn't playing."""
     return J.film(name, dst.cx, dst.w, dst.h)
@@ -329,6 +334,14 @@ class songs:
     pick = staticmethod(lambda: J.songPick())
     forget = staticmethod(lambda key: J.songForget(int(key)))
     pause = staticmethod(lambda: J.songRest(True))
+    at = staticmethod(lambda: J.songAt())               # how far along the song is
+
+    @staticmethod
+    def levels():
+        """Eight loudness levels of your own song at this moment, or None."""
+        got = J.songLevels()
+        return got.to_py() if got else None
+
     carry_on = staticmethod(lambda: J.songRest(False))
     ask = staticmethod(lambda: J.linkAsk())             # shows a box to type or paste a link in
     typed = staticmethod(lambda: J.linkTyped())

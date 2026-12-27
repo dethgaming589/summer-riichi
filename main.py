@@ -14,6 +14,7 @@ import warnings
 import pygame
 
 import ai
+import beats
 import engine
 import music
 import online
@@ -21,6 +22,7 @@ import pads
 import rules as R
 import table3d
 import upscale
+import visuals
 from scenery import EVERY, LABELS, LIGHT, NEW, PLACES, weather
 from splash import CUES, LENGTH as SPLASH_LENGTH, Splash
 from rules import kind, tile_name
@@ -28,7 +30,7 @@ from wardrobe import BODY, COLOURS, OUTFITS, PEOPLE, SEATS, checked, colour_of, 
 from yaku import YAKU, english
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "2.11"                       # shown on the title screen; the same on every system
+VERSION = "2.12"                       # shown on the title screen; the same on every system
 CREDIT = "Created by: DethDatGamer A.K.A Jarron Person"
 W, H = 1280, 960                       # the stage; wider screens get more garden on both sides
 CX, CY = 640, 374                      # middle of the table
@@ -722,6 +724,7 @@ class App:
         if isinstance(volume, (int, float)) and 0 <= volume <= 1:
             self.sounds.volume = volume
         self.music = music.Music(asset("music"), self.settings)
+        self.beats, self.heard = beats.Beats(), self.music     # what the visualizers listen to
         self.music.master = self.sounds.volume
         self.slider_for, self.music_at = "sounds", 0.0
         self.song_page = 0
@@ -968,6 +971,9 @@ class App:
         action()
 
     def goto(self, scene):
+        if self.scene == "visuals" and scene == self.back_to:
+            self.close_visuals()
+            return
         if self.net:
             if scene == "title":
                 self.leave_table()
@@ -1169,7 +1175,7 @@ class App:
     def draw(self):
         self.buttons, self.named = [], {}
         {"splash": self.draw_splash, "people": self.draw_people, "online": self.draw_online, "join": self.draw_join, "lobby": self.draw_lobby,
-         "places": self.draw_places, "music": self.draw_music, "link": self.draw_link, "cover": self.draw_cover, "tiles": self.draw_designs,
+         "places": self.draw_places, "music": self.draw_music, "link": self.draw_link, "visuals": self.draw_visuals, "cover": self.draw_cover, "tiles": self.draw_designs,
          "wardrobe": self.draw_wardrobe, "settings": self.draw_settings, "sound": self.draw_sound, "gallery": self.draw_gallery,
          "title": self.draw_title, "game": self.draw_game, "help": self.draw_help}[self.scene]()
         if self.scene in ("cover", "title", "settings"):
@@ -1961,6 +1967,117 @@ class App:
         self.button((740, y, 340, 72), "PLAY", self.play_link, RED, 30)
         self.button((470, y + 88, 250, 58), "BACK", self.close_link, "#17666b", 22)
 
+    # --------------------------------------------------------- visualizers
+    visual_page, visual_at, visual_frame, visual_small, before = 0, -9.0, None, {}, ("title", "title")
+    VISUAL_RATE = 1 / 20                # how often the moving picture is drawn again
+
+    def visual_choice(self):
+        pick = self.settings.get("visual", "change")
+        return pick if pick in visuals.SCENES or pick == "off" else "change"
+
+    def visual_label(self):
+        pick = self.visual_choice()
+        return {"off": "OFF", "change": "A NEW ONE EVERY 30 S"}.get(pick) or visuals.LABELS[pick]
+
+    def visual_now(self):
+        """The visualizer to show at this moment, or None."""
+        pick = self.visual_choice()
+        if pick == "off":
+            return None
+        if pick != "change":
+            return pick
+        return visuals.VISUALS[int(self.now / 30) * 11 % len(visuals.VISUALS)][0]      # 11 steps on: all 30 get a turn
+
+    def pick_visual(self, name):
+        self.remember(visual=name)
+
+    def next_visual(self):
+        names = [v[0] for v in visuals.VISUALS]
+        on = self.visual_now()
+        self.remember(visual=names[(names.index(on) + 1) % len(names)] if on else names[0])
+        self.tip = "Visualizer: " + self.visual_label().capitalize(), self.now
+
+    def open_visuals(self):
+        self.before = self.scene, self.back_to
+        self.back_to = self.scene
+        on = self.visual_now()
+        self.visual_page = [v[0] for v in visuals.VISUALS].index(on) // 6 if on else 0
+        self.visual_small = {}
+        self.scene = "visuals"
+
+    def close_visuals(self):
+        self.scene, self.back_to = self.before
+        self.visual_small = {}
+
+    def visuals_grid(self):
+        """Columns, width and height of each, the space between rows, where they start, and where the two switches go."""
+        if H > 700:
+            return 3, 400, 268, 24, 132, ((40, 30, 300, 62), (940, 30, 300, 62))
+        return 3, 400, 206, 12, 70, ((40, 10, 300, 50), (940, 10, 300, 50))
+
+    def draw_visuals(self):
+        s = self.screen
+        self.backdrop(.8, 300)
+        cols, cw, ch, gap, top, switches = self.visuals_grid()
+        self.put("VISUALIZERS", (W // 2, top - (71 if W > 1000 and H > 700 else 36)), 46 if W > 1000 and H > 700 else 36, "center", big=True, color=GOLD, outline=5, slant=.2)
+        pick, page = self.visual_choice(), self.visual_page
+        level, pulse = self.beats.now(self.heard, self.now)
+        shown = visuals.VISUALS[page * 6:][:6]
+        turn = int(self.now * 40) % 6   # one small picture at a time, so that even slow phones keep up
+        for i, (name, label, _) in enumerate(shown):
+            x, y = W // 2 - (cols * (cw + 14) - 14) // 2 + i % cols * (cw + 14), top + i // cols * (ch + gap)
+            r = pygame.Rect(x, y, cw, ch)
+            on, hot = pick == name, r.collidepoint(self.mouse)
+            if name not in self.visual_small or i == turn or self.VISUAL_RATE < .06:
+                if name not in self.visual_small:
+                    self.visual_small[name] = pygame.Surface((cw - 16, ch - 52))
+                visuals.draw(self.visual_small[name], name, self.now, level, pulse, (ch - 52) / 100)
+            pygame.draw.rect(s, GOLD if on else CREAM if hot else INK, r, border_radius=14)
+            pygame.draw.rect(s, "#286152" if on or hot else "#173d36", r.inflate(-8, -8), border_radius=10)
+            s.blit(self.visual_small[name], (x + 8, y + 8))
+            self.put(label, (r.centerx, r.bottom - 25), 21, "center", big=True, color=GOLD if on else CREAM)
+            self.buttons.append((r, lambda n=name: self.pick_visual(n)))
+        self.button(switches[0], "CHANGE: " + ("ON" if pick == "change" else "OFF"),
+                    lambda: self.pick_visual("change" if pick != "change" else shown[0][0]), "#2c7fb0" if pick == "change" else "#5b4030", 21)
+        self.button(switches[1], "VISUALS: " + ("OFF" if pick == "off" else "ON"),
+                    lambda: self.pick_visual("off" if pick != "off" else "change"), "#5b4030" if pick == "off" else "#2c7fb0", 21)
+        pages = (len(visuals.VISUALS) + 5) // 6
+        y = H - (130 if H > 700 else 88)
+        self.pager(y, 76, lambda d: setattr(self, "visual_page", (self.visual_page + d) % pages), page, pages)
+
+    def screen_glass(self):
+        """The part of the table's screen that a visualizer can fill, measured from its middle."""
+        w, h = self.board
+        return -w / 2 + 29, -h / 2 + 29, w - 58, h - 58
+
+    def moving_picture(self, name):
+        """The visualizer as it looks now, lying on the table's screen."""
+        info = self.settings.get("screen_info") is not False
+        key = name, self.solid, info, self.camera, self.fitted
+        if self.visual_frame and self.visual_frame[0] == key and 0 <= self.now - self.visual_at < self.VISUAL_RATE:
+            return self.visual_frame[1]
+        self.visual_at = self.now
+        x, y, w, h = self.screen_glass()
+        k = 1 if self.PHONE else 1.4
+        face = pygame.Surface((round(w * k), round(h * k)))
+        level, pulse = self.beats.now(self.heard, self.now)
+        visuals.draw(face, name, self.now, level, pulse, k)
+        if info:                        # darker, so that the words in front stay easy to read
+            if hasattr(pygame, "paint"):
+                pygame.draw.rect(face, (0, 6, 14, 100), face.get_rect())
+            else:
+                face.fill((150, 156, 166, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        if self.solid:
+            done = table3d.on_screen(self.camera, face, x, y, w, h)
+        else:
+            done = pygame.transform.smoothscale(face, (w, h)), (CX + x, CY + y)
+        self.visual_frame = key, done
+        return done
+
+    def flip_info(self):
+        """A tap on the screen hides the round's details, so that the whole picture shows."""
+        self.remember(screen_info=self.settings.get("screen_info") is False)
+
     # ---- the buttons on the table's own screen
     def play_pause(self):
         self.music_do(self.music.play_pause, self.now)
@@ -2002,7 +2119,7 @@ class App:
         self.button((222, y, 258, 64), "MUSIC: " + ("ON" if m.on else "OFF"),
                     lambda: self.music_do(m.switch, not m.on, self.now), "#17666b", 24)
         self.button((496, y, 110, 64), "NEXT", self.next_song, "#7d3fa0", 22)
-        y = top + 296
+        y = top + 282
         self.put("VOLUME", (96, y), 21, "midleft", big=True)
         self.slider, self.slider_for = pygame.Rect(236, y - 13, 280, 26), "music"
         pygame.draw.rect(s, INK, self.slider.inflate(8, 8), border_radius=18)
@@ -2013,23 +2130,24 @@ class App:
         pygame.draw.circle(s, INK, knob, 22)
         pygame.draw.circle(s, CREAM, knob, 17)
         self.put(f"{round(m.volume * 100)}%", (606, y), 23, "midright", color=CYAN)
-        y = top + 336
+        y = top + 310
         for i, (key, label) in enumerate(music.SOURCES):
-            r = pygame.Rect(96 + i * 172, y, 162, 60)
+            r = pygame.Rect(96 + i * 172, y, 162, 54)
             self.button(r, label, lambda k=key: self.pick_source(k), "#286152" if m.source == key else "#173d36", 19)
             if m.source == key:
                 pygame.draw.polygon(s, GOLD, [(r.x + 14, r.y), (r.right, r.y), (r.right - 14, r.bottom), (r.x, r.bottom)], 5)
-        y = top + 412
-        self.button((96, y, 162, 60), "ADD SONGS", lambda: self.music_do(m.add), "#c2453a", 17)
-        self.button((268, y, 162, 60), "PLAY A LINK", self.open_link, "#2c7fb0", 17)
-        self.button((440, y, 166, 60), "SHUFFLE " + ("ON" if m.shuffle else "OFF"), self.flip_shuffle, "#17666b", 14)
+        y = top + 372
+        self.button((96, y + 62, 510, 54), "VISUALIZER: " + self.visual_label(), self.open_visuals, "#7d3fa0", 20)
+        self.button((96, y, 162, 54), "ADD SONGS", lambda: self.music_do(m.add), "#c2453a", 17)
+        self.button((268, y, 162, 54), "PLAY A LINK", self.open_link, "#2c7fb0", 17)
+        self.button((440, y, 166, 54), "SHUFFLE " + ("ON" if m.shuffle else "OFF"), self.flip_shuffle, "#17666b", 14)
         if m.phone:
             lines = ["Pick songs from your phone. The game keeps its own copies.", "Tap X next to one of your songs to take it out."]
         else:
             where = m.my_folder().replace(os.path.expanduser("~"), "~", 1)
             lines = ["Drop songs or a folder on this window, or put them in:", self.short(where, 17, 500)]
         for i, line in enumerate([m.message, lines[1]] if m.message else lines):
-            self.put(self.short(line, 17, 512), (351, top + 494 + i * 24), 17, "center", color=GOLD if m.message and not i else "#cfe6bf")
+            self.put(self.short(line, 17, 512), (351, top + 508 + i * 24), 17, "center", color=GOLD if m.message and not i else "#cfe6bf")
         # the list
         songs = m.songs()
         pages = max(1, (len(songs) + 7) // 8)
@@ -2176,7 +2294,11 @@ class App:
             self.press_keys()
         else:
             self.full.blit(self.art.wide("table", self.full.get_size()), (0, 0))
-            self.draw_centre()
+            vis = self.visual_now()
+            if vis:
+                self.draw_centre(1, "glass")
+                s.blit(*self.moving_picture(vis))
+            self.draw_centre(1, "words" if vis else "all", self.settings.get("screen_info") is not False or not vis)
             self.press_keys()
             for seat in range(4):
                 self.draw_side(seat)
@@ -2243,18 +2365,28 @@ class App:
                 layer.blit(*self.pictures3d[k])
             self.layer = whole
         self.full.blit(self.layer, (0, 0))
-        g = self.game
-        key = ("console", self.screen_state())
+        vis = self.visual_now()
+        info = self.settings.get("screen_info") is not False or not vis
+        key = ("console", self.screen_state(), bool(vis), info)
         if key not in art.cache:
             for old in [c for c in art.cache if c[0] == "console" and c[1][:5] != key[1][:5]]:
                 del art.cache[old]
             w, h = self.board
             face = pygame.Surface((w * 2, h * 2), pygame.SRCALPHA)
             self.screen, self.centre_at = face, (w, h)
-            self.draw_centre(2)
+            self.draw_centre(2, "glass" if vis else "all")
+            if vis:                  # the words lie in front of the picture
+                front = pygame.Surface((w * 2, h * 2), pygame.SRCALPHA)
+                self.screen = front
+                self.draw_centre(2, "words", info)
             self.screen, self.centre_at = s, (CX, CY)
-            art.cache[key] = table3d.console(cam, face, w, h)
-        s.blit(*art.cache[key])
+            art.cache[key] = (table3d.console(cam, face, w, h),
+                              table3d.on_screen(cam, front, -w / 2, -h / 2, w, h, k=1 if self.PHONE else 2) if vis else None)
+        glass, front = art.cache[key]
+        s.blit(*glass)
+        if vis:
+            s.blit(*self.moving_picture(vis))
+            s.blit(*front)
         for b in moving:                # a discard flies in from its player
             t = min(1, (self.now - self.flying[1]) / .2)
             fx, fy = rotate(0, self.throw[b.tag[0] % 2], b.tag[0])
@@ -2317,8 +2449,9 @@ class App:
                 g.dealer, self.screen_news(), tuple((p.score, bool(p.riichi)) for p in g.players),
                 self.music.playing(), bool(self.music.on and self.music.started))
 
-    def draw_centre(self, k=1):
-        """The table's screen, drawn k times its size so that it stays sharp when tilted."""
+    def draw_centre(self, k=1, part="all", info=True):
+        """The table's screen, drawn k times its size so that it stays sharp when tilted.
+        part: the glass with everyone's points, the words, or all of it.  Without info, only the buttons and news."""
         g, s, art = self.game, self.screen, self.art
         round_name, left, honba, sticks, dora, up, lit, dealer, (news, banner), people, playing, music_on = self.screen_state()
         w, h = self.board
@@ -2330,21 +2463,23 @@ class App:
         alarm = any(riichi for _, riichi in people)
         low = left <= 10
         glass, line, glow = ("#1c0c14", "#2b121d", "#ff5a6e") if alarm else ("#04181d", "#08252c", CYAN)
-        fill("#05080a", 0, 0, w, h, round_=9)
-        fill(glass, 4, 4, w - 8, h - 8, round_=7)
-        for y in range(6, h - 6, 4):            # the lines you see on any screen
-            fill(line, 6, y, w - 12, 2)
+        if part != "words":
+            fill("#05080a", 0, 0, w, h, round_=9)
+            fill(glass, 4, 4, w - 8, h - 8, round_=7)
+            for y in range(6, h - 6, 4):        # the lines you see on any screen
+                fill(line, 6, y, w - 12, 2)
+        edge = round(1.7 * k) if part == "words" else 0     # an outline, to stand out from the picture
 
         def words(text, x, y, size, color=CREAM, big=False, room=None):
-            im = art.text(text, round(size * k), color=color, big=big)
-            while room and im.get_width() > room * k and size > 9:
+            im = art.text(text, round(size * k), color=color, big=big, outline=edge)
+            while room and im.get_width() - 2 * edge > room * k and size > 9:
                 size -= 1
-                im = art.text(text, round(size * k), color=color, big=big)
+                im = art.text(text, round(size * k), color=color, big=big, outline=edge)
             s.blit(im, im.get_rect(center=(round(x0 + x * k), round(y0 + y * k))))
 
         # each player's wind, points and riichi light along their own side
         deep = 28 if wide else 27
-        for seat, (score, riichi) in enumerate(people):
+        for seat, (score, riichi) in enumerate(people if part != "words" else ()):
             side = seat % 2
             long = (h if side else w) - 2 * deep - 6
             strip = pygame.Surface((round(long * k), round((deep - 5) * k)), pygame.SRCALPHA)
@@ -2369,6 +2504,8 @@ class App:
                 strip = pygame.transform.rotate(strip, 90 * seat)
             dx, dy = rotate(0, ((w if side else h) / 2 - deep / 2 - 2) * k, seat)
             s.blit(strip, strip.get_rect(center=(round(cx + dx), round(cy + dy))))
+        if part == "glass":
+            return
 
         def tiles_left(x, y, room):
             color = "#ff5a6e" if low else glow
@@ -2385,7 +2522,9 @@ class App:
                 s.blit(art.tile(kd * 4 + 1, round(tw * k), 0, True), (round(x0 + (start + i * step) * k), round(y0 + y * k)))
 
         mx, my = w / 2, h / 2
-        if wide:
+        if not info:
+            ty, tw_, th_, size, nx = (my + 32, w - 2 * deep - 134, 24, 17, mx - 58) if wide else (my + 56, w - 2 * deep - 12, 23, 14, mx)
+        elif wide:
             a = mx - 72
             words(round_name, a, my - 30, 25, GOLD, True, 130)
             words(f"{left} TILES LEFT", a, my - 7, 16, "#ff8a98" if low else CREAM, room=130)
@@ -2406,8 +2545,9 @@ class App:
             words("DORA", mx - row / 2 + 18, my + 1, 13, GOLD)
             bonus(mx + row / 2 - n * (tw + 2) / 2, my + 1 - tw * 2 / 3, tw)
             ty, tw_, th_, size, nx = my + 56, w - 2 * deep - 12, 23, 14, mx
-        fill(banner or ("#0b2e35" if not alarm else "#3a1622"), nx - tw_ / 2, ty - th_ / 2, tw_, th_, round_=5)
-        words(news, nx, ty, size, CREAM if banner else glow, room=tw_ - 10)
+        if info or banner:
+            fill(banner or ("#0b2e35" if not alarm else "#3a1622"), nx - tw_ / 2, ty - th_ / 2, tw_, th_, round_=5)
+            words(news, nx, ty, size, CREAM if banner else glow, room=tw_ - 10)
         # the music: play or pause, and stop
         for i, (x, y, bw, bh) in enumerate(self.music_keys()):
             fill("#1f7a86" if i == 0 or music_on else "#12343a", mx + x, my + y, bw, bh, round_=6)
@@ -2430,6 +2570,10 @@ class App:
         """Makes the music buttons work where they appear on the table."""
         if self.shows or self.req.type not in ("turn", "call") or self.scene != "game":
             return
+        if self.visual_now():           # the rest of the screen: a tap hides or shows the round's details
+            x, y, w, h = self.screen_glass()
+            a, b = (self.camera.at(u, v, 2)[:2] for u, v in ((x, y), (x + w, y + h * .6))) if self.solid else ((CX + x, CY + y), (CX + x + w, CY + y + h * .6))
+            self.buttons.append((pygame.Rect(a[0], a[1], b[0] - a[0], b[1] - a[1]), self.flip_info))
         for (x, y, w, h), act in zip(self.music_keys(), (self.play_pause, self.stop_music)):
             if self.solid:
                 pts = [self.camera.at(u, v, 2)[:2] for u in (x, x + w) for v in (y, y + h)]
@@ -2573,10 +2717,11 @@ class App:
                 ("Yaku list (Y)", None, lambda: self.goto("help")),
                 ("Tile design (D)", None, lambda: self.goto("tiles")),
                 ("Next place (P)", None, self.next_place),
+                ("Next visualizer (V)", None, self.next_visual),
                 ("Characters (O)", None, lambda: self.goto("wardrobe")),
                 ("Settings (S)", None, lambda: self.goto("settings")),
                 ("Quit to title", None, lambda: self.goto("title")))):
-            r = pygame.Rect(1030, 490 + i * 31, 230, 27)
+            r = pygame.Rect(1030, 489 + i * 28, 230, 25)
             hot = r.collidepoint(self.mouse)
             slab(s, r, "#3a7a5c" if hot else "#1d4a40", CYAN if on else "#9cc48a", 10)
             state = "" if on is None else ": on" if on else ": off"
@@ -3032,6 +3177,8 @@ class App:
             self.goto("online")
         elif self.scene == "link":
             self.close_link()
+        elif self.scene == "visuals":
+            self.close_visuals()
         elif self.scene in ("sound", "music"):
             self.scene = "settings"
         elif self.scene != "title":
@@ -3043,6 +3190,8 @@ class App:
             self.turn_page(way)
         elif self.scene == "tiles":
             self.tile_page = (self.tile_page + way) % ((len(DESIGNS) + 5) // 6)
+        elif self.scene == "visuals":
+            self.visual_page = (self.visual_page + way) % 5
         elif self.scene == "places":
             self.turn_places(way)
         elif self.scene == "music":
@@ -3237,7 +3386,17 @@ class App:
             self.remember(volume=self.sounds.volume, music_volume=self.music.volume)
 
     def key(self, k):
-        if k == pygame.K_F11:
+        if self.scene == "link":        # letters are being typed, so they mean nothing else
+            held = pygame.key.get_mods()
+            if k == pygame.K_ESCAPE:
+                self.close_link()
+            elif k in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.play_link()
+            elif k == pygame.K_BACKSPACE:
+                self.typed = "" if held & pygame.KMOD_CTRL else self.typed[:-1]
+            elif k == pygame.K_v and held & (pygame.KMOD_CTRL | pygame.KMOD_META) or k == pygame.K_INSERT and held & pygame.KMOD_SHIFT:
+                self.paste_link()
+        elif k == pygame.K_F11:
             self.choose_size("auto" if self.fills(self.current_size()) else "full")
         elif k == pygame.K_t:
             self.toggle_tv()
@@ -3271,16 +3430,8 @@ class App:
             self.pad_back()
         elif self.scene == "people" and k == pygame.K_ESCAPE:
             self.scene = "wardrobe"
-        elif self.scene == "link":
-            held = pygame.key.get_mods()
-            if k == pygame.K_ESCAPE:
-                self.close_link()
-            elif k in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                self.play_link()
-            elif k == pygame.K_BACKSPACE:
-                self.typed = "" if held & pygame.KMOD_CTRL else self.typed[:-1]
-            elif k == pygame.K_v and held & (pygame.KMOD_CTRL | pygame.KMOD_META) or k == pygame.K_INSERT and held & pygame.KMOD_SHIFT:
-                self.paste_link()
+        elif self.scene == "visuals" and k == pygame.K_ESCAPE:
+            self.close_visuals()
         elif self.scene in ("sound", "music") and k == pygame.K_ESCAPE:
             self.scene = "settings"
         elif self.scene in ("tiles", "wardrobe", "settings", "places") and k == pygame.K_ESCAPE:
@@ -3292,6 +3443,8 @@ class App:
                 self.toggle_coach()
             elif k == pygame.K_a:
                 self.toggle_auto()
+            elif k == pygame.K_v:
+                self.next_visual()
             elif k == pygame.K_d:
                 self.next_design()
             elif k == pygame.K_p:
@@ -3438,6 +3591,7 @@ class Demo:
         d = self.play = object.__new__(type(app))
         d.__dict__.update(app.__dict__)
         d.settings, d.sounds, d.music, d.art = {}, Quiet(), Quiet(), copy.copy(app.art)
+        d.beats, d.heard, d.visual_frame = beats.Beats(), app.music, None
         d.remember = lambda **k: None
         d.art.wear = checked(None)
         d.full = d.screen = pygame.Surface((W, H)) if self.shown is None else self.canvas
