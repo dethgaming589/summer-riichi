@@ -1,6 +1,6 @@
 # Summer Riichi
 
-Riichi mahjong drawn like an early-90s TV anime. Play against three computer rivals, or online with friends. By **dethdatgamer**, written in Python with pygame.
+Riichi mahjong drawn like an early-90s TV anime. Play against three computer rivals, or online with friends. Created by **DethDatGamer A.K.A Jarron Person**, written in Python with pygame.
 
 ![Summer Riichi](gallery/1-cover.jpg)
 
@@ -270,7 +270,7 @@ pyinstaller --onefile --windowed --name SummerRiichi --icon icon.ico --add-data 
 
 ## Credits
 
-Created by Jarron Person.
+Created by DethDatGamer A.K.A Jarron Person.
 
 Music: 23 tracks composed in code for this game, no samples used.
 Tile pictures: FluffyStuff, riichi-mahjong-tiles (public domain, CC0).

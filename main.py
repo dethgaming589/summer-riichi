@@ -28,8 +28,8 @@ from wardrobe import BODY, COLOURS, OUTFITS, PEOPLE, SEATS, checked, colour_of, 
 from yaku import YAKU, english
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "2.10"                       # shown on the title screen; the same on every system
-CREDIT = "Created by: Jarron Person"
+VERSION = "2.10.1"                       # shown on the title screen; the same on every system
+CREDIT = "Created by: DethDatGamer A.K.A Jarron Person"
 W, H = 1280, 960                       # the stage; wider screens get more garden on both sides
 CX, CY = 640, 374                      # middle of the table
 PINK, GOLD, CYAN, RED, GREEN = "#ff4f8b", "#ffd24a", "#4fe0ff", "#d8323c", "#5cf0a0"
@@ -1180,6 +1180,8 @@ class App:
         if self.scene == "cover":
             im = self.art.text(CREDIT, 24, color=GOLD)
             r = im.get_rect(bottomright=(self.full.get_width() - self.ox + self.slack - 24, self.full.get_height() - 14))
+            if W < 1000:                # an upright phone is too narrow for both in one row
+                r.bottomleft = self.ox - self.slack + 24, self.full.get_height() - 66
             pygame.draw.rect(self.full, INK, r.inflate(24, 12), border_radius=12)
             self.full.blit(im, r)
         self.draw_song_note()
