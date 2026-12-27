@@ -80,7 +80,7 @@ sudo pacman -S --needed git python
 **Summer Riichi**
 
 ```bash
-test -d ~/summer-riichi/.git && git -C ~/summer-riichi pull || git clone https://github.com/dethgaming589/summer-riichi.git ~/summer-riichi && bash ~/summer-riichi/install.sh
+test -d ~/summer-riichi/.git && git -C ~/summer-riichi pull || git clone --single-branch https://github.com/dethgaming589/summer-riichi.git ~/summer-riichi && bash ~/summer-riichi/install.sh
 ```
 
 Then open it from your launcher, or type `summer-riichi`. If the command is not found, use `~/.local/bin/summer-riichi`. In fish, `fish_add_path ~/.local/bin` fixes it for good.
@@ -89,11 +89,7 @@ To remove it: `bash ~/summer-riichi/install.sh --uninstall`
 
 ## iPhone and iPad
 
-The game can be built as `SummerRiichi.ipa` for iOS 16.4 or later:
-
-```bash
-ios/build_ipa.sh
-```
+**[Download SummerRiichi.ipa](https://github.com/dethgaming589/summer-riichi/raw/downloads/SummerRiichi.ipa)** (80 MB, for iOS 16.4 or later). To build it yourself, run `ios/build_ipa.sh`.
 
 It isn't in the App Store, so it has to be signed with your own Apple ID when you install it. [Impactor](https://github.com/claration/Impactor) does that on Linux, Windows and Mac: connect the phone, choose the file and sign in. Then turn on Developer Mode in the phone's settings if it asks. With a free Apple ID, Apple makes the app stop after 7 days; install it again over the old one to carry on. This version is new and has been tested in WebKit, the engine iPhones use, but not yet on a real iPhone.
 
